@@ -77,8 +77,14 @@ def growth_sizing_metrics(
     if not enabled or p_side is None or net_price <= 0 or net_price >= 1:
         return metrics
 
+    p_kelly = float(p_side)
+    if role == "FIRST_ENTRY" and bool(_get(config, "queen_of_heaven.enabled", False)):
+        # The model is over-confident on the trades it takes (Aug 14-Oct 18, capped: mean p 0.94, won 0.88-0.91),
+        # so Kelly sizes on p shrunk toward the ask: ask + shrink * (p - ask). 1.0 = raw model (research/sizing_study.py).
+        shrink = float(_get(config, "queen_of_heaven.kelly_probability_shrink", 1.0))
+        p_kelly = float(price) + shrink * (p_kelly - float(price))
     # Binary-contract Kelly fraction, expressed as fraction of bankroll invested.
-    full_kelly = max(0.0, (float(p_side) - net_price) / (1.0 - net_price))
+    full_kelly = max(0.0, (p_kelly - net_price) / (1.0 - net_price))
     fraction = max(0.0, float(_get(config, "growth_sizing.fractional_kelly", 0.10)))
     if role == "FIRST_ENTRY" and bool(_get(config, "queen_of_heaven.enabled", False)):
         fraction = max(0.0, float(_get(config, "queen_of_heaven.fractional_kelly", fraction)))

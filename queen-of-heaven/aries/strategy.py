@@ -1570,6 +1570,7 @@ class AriesBot:
             price=price,
             notional_usdc=notional_usdc,
             shares=float(selected.shares or 0.0),
+            seen_price=selected.price,
             decision_id=decision.decision_id,
             quote_ts=selected_quote.ts,
             reason=decision.selected_reason,

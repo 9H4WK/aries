@@ -744,3 +744,214 @@ python research/print_lag.py rec rec_cache/trades.json
 
 `research/holdout.py` evaluates fixed finalists on all three periods; its data
 directory names are set at the top of the file.
+
+## Server (from Nov 1)
+
+The bots, recorder and research now run on a Linux VPS (NTP synced). All data
+was rebuilt from scratch there: `research/data` (Oct 5-18), `research/data2`
+(Sep 21-Oct 4), `research/data3` (holdout Aug 14-Sep 20) and one
+`research/fwd/MMDD` per forward day from Oct 19 (`research/build_dir.sh`,
+`research/par_fetch.sh` for parallel trade fetches, `research/build_forward.sh`
+for new days). The rebuilt sets reproduce the earlier numbers (forward2 on Oct
+19-27 identical; Sep 21-Oct 4 V1 flat 3c +18.4 over 381). There were no Polymarket
+5m markets for Nov 1 04:55-06:55 UTC. `research/daily.sh` builds and scores each
+new day, compares the paper bots with the backtest (`research/session_vs_bt.py`,
+deployed N rule) and scores the server recorder's books; `run_bots.sh` restarts
+any missing bot or recorder session. `config_live.yaml` is the live standby
+(`live_monitor`, no orders, own database); real orders need the owner.
+
+Oct 28-31 (first scoring; `forward2.py`, prints, capped in brackets):
+V1N +2.73/-0.23/+0.85/+0.03 (capped +2.46/-1.20/+0.45/-2.76), V4N
++3.04/-0.63/-0.67/-0.10 (+2.84/-1.72/-2.64/-2.78), V5N +2.40/-1.73/-0.84/+1.28
+(+2.04/-1.86/-1.48/-1.37). Pre-registered totals Oct 24-31: V1N +8.91 (255;
+capped +0.69, +0.3c per trade), V4N +4.25 (335; capped -7.03, -2.1c), V5N +3.92
+(351; capped -4.94, -1.4c). SELECT has 255/335/351 of 300 (V1N short).
+
+The Oct 22 V1/V4 rule is due (Oct 19-31, prints, flat 3c): V1 +6.74 over 347,
+V4 +13.17 over 505, so by its letter V4 is the live pick over V1. V5 (the
+owner's main model since Oct 24, not part of that rule) made +15.90 over 525.
+At the capped fill all three are about flat: V1 -6.64, V4 -5.54, V5 -1.08.
+Stop rule: the original C1 at 1c has +1.44 over 308 (+0.5c per trade), well clear
+of -3c.
+
+Weekly, deployed N rules, capped (`research/weekly_deployed.py`, all periods):
+at L=3 every in-sample week from Aug 13 to Oct 21 was positive for V1N, V4N and
+V5N (V5N +4.8c per trade over 3356 including forward, t=7.5); the forward weeks
+Oct 22-28 and Oct 29-31 made V5N +5.8 (309) and -4.7 (126). At L=4 those are the
+two worst weeks of the series for all three (V5N -8.8 and -12.1). Forward Oct
+22-31 at L=3 is about 0.3c per trade against 4.8c expected, roughly 2.5 standard
+errors low. The market itself still underprices late favourites (first buy print
+at 0.60-0.90 in 240-285s wins 2.6c more often than its price in both forward
+weeks, against 1.5-2.2c in mid-October and 3-5c in Aug-Sep), so the gap the
+strategy feeds on has narrowed since August but did not close in the forward
+weeks. Nothing is re-tuned on forward days.
+
+Nov 1 paper on the VPS (13:32-15:00 UTC, `session_vs_bt.py` on a same-day set
+built with `research/build_binance_api.py`): every paper fill (V5 4, V1 3, V4 4)
+was a backtest trade in the same window and side, entering within about 1s of the
+backtest's L=3 second, so the server bots run at about the L=3 timing. All lost the
+14:35 late reversal.
+
+Nov 1 (Binance zip not yet published; built from the REST API with
+`build_binance_api.py`): the best forward day so far, on a calm day (1s
+volatility 0.24bp, the joint lowest with Oct 31, which lost). V1N +5.10 (29;
+capped +4.28), V4N +8.47 (30; capped +4.30), V5N +5.29 (33; capped +4.49).
+Pre-registered totals Oct 24-Nov 1: V1N +14.01 (284; capped +4.97), V4N +12.72
+(365; capped -2.73), V5N +9.21 (384; capped -0.45); SELECT has 284/365/384 of 300.
+C1 at 1c: +9.70 over 333 (+2.9c). Paper on the VPS (13:32-24:00 UTC, 126
+windows): V5 15 of 16 won, +$6.90 on $51.62 (+13.4c per $1); V1 13 of 14,
++$5.35 on $44.38; V4 15 of 16, +$8.93 on $50.88; 15m 3 of 3, +$3.49. Every
+paper fill shared window and side with its backtest (V5 15 of 16 fills; the
+backtest made +1.80 over 19). On the server recorder's books at VPS speed: V1
++2.46 (14), V4 +1.91 (17), V5 +2.15 (19).
+
+## Sizing and the V5H variant (Nov 2)
+
+`research/fastsim.py` is a vectorized copy of the N-rule print backtest (checked
+trade for trade against `weekly_deployed.nopre_sim` on V1/V4/V5 for Oct 5-18,
+Sep 21-Oct 4 and Nov 1).
+
+Sizing (`research/sizing_study.py V5 L data,data2 data3`, capped fills). On the
+trades the deployed rule takes, the model is over-confident: mean p 0.94, won
+0.91/0.90 (tuning/holdout) at L=3 and 0.89/0.88 at L=4. Shrinking toward the
+seen ask, p_adj = ask + lam (p - ask), fit by log loss on the tuning periods
+(lam 0.75 at L=3, 0.55 at L=4) also improves holdout log loss (L=3 0.322 vs
+0.348 raw, 0.359 market). But no staking rule picks better trades than a flat
+stake: the t of stake-weighted PnL is 5.6-5.9 for every scheme at L=3 on both
+halves, and Kelly is not consistently better than flat at L=4 (tuning 3.61 vs
+3.05, holdout 3.14 vs 3.25). Growth differences come from the average stake
+fraction alone. The deployed sizing averages about 4.9% of a $50 bankroll per
+trade, with holdout drawdowns of -33% (L=3) and -66% (L=4); 0.25x Kelly and above
+drew down 85-100%. The bot now has `queen_of_heaven.kelly_probability_shrink`
+(default 1.0 = unchanged); V5H and `config_live.yaml` use 0.75. For real money a
+small flat fraction (1-2% of bankroll) is still the supported choice.
+
+Higher-accuracy search (`research/hiacc_search.py`, selection rule in its
+docstring, fixed before running): 4800 gate combinations on Oct 5-18 and Sep
+21-Oct 4 only, capped, L=3 and L=4; eligible if every cell has a win rate at
+least 3 points above the deployed rule and 150+ trades at L=4; ranked by the
+lowest t over the four cells. V5: 10 eligible, all with p >= 0.95-0.97, ask
+0.75/0.80-0.93 and mostly 240-280s, so the choice sits on a plateau. V1: none
+eligible. The top one, V5H (p >= 0.95, ask 0.75-0.93, 240-280s, edge 2c, model
+limit, no pre-window setups), on the holdout, run once: L=3 1138 trades, 93.0%
+won, +30.7 per $1 (+2.7c, t 3.13); L=4 1015, 92.1%, +23.1 (t 2.35), against
+V5N's L=3 1710, 89.7%, +87.0 (t 5.61) and L=4 +52.8 (t 3.25). So it trades
+accuracy for total: fewer, safer trades, a thinner margin each, less
+sensitive to speed. Oct 19-Nov 1, seen only after the choice: V5H L=3 +5.39
+(364, 92.6% won), L=4 +5.96; V5N +13.66 and -14.38. Frozen in
+`variants.json` (V5H, forward from Nov 2), scored by `research/forward_h.py`
+(in `daily.sh`), paper bot `config_5m_v5h.yaml` (`aries_v5h.db`, tmux `v5h`)
+from Nov 2 02:41 UTC.
+
+Nov 2 daily check (04:47 UTC). All six tmux sessions were up, error logs
+empty; no new full forward day (Nov 1 was already scored), so the forward2
+totals are unchanged: V1N +14.01 (284; capped@seen +4.97), V4N +12.72 (365;
+-2.73), V5N +9.21 (384; -0.45). SELECT (300 each from Oct 24): 284/365/384,
+waiting on V1N. Stop rule C1 1c: +9.70 over 333 (+2.9c, t 1.02), not
+triggered. Paper vs backtest Nov 1: same windows and sides in 15/15 (V5),
+13/13 (V1), 14/14 (V4). Recorded books, now the whole recorded Nov 1 (252
+windows), bot speed: V1 +4.93 (28), V4 +3.81 (34; no-pre +5.36), V5 +4.31
+(38; no-pre +5.86); pre-window setups again lost (-1.08 over 6). The Nov 1
+Binance zip, published since, matches the REST klines used for fwd/1101
+exactly (close, volume, taker volume), so that day stands. Paper Nov 2 to
+04:45: V5 4/5 -$1.32, V4 0/1 -$1.19, V5H 0/1 -$2.02, 15m 1/1 +$0.43.
+
+Live path (Nov 2, owner runbook in `docs/LIVE.md`). Going through the live code against the installed
+SDK (polymarket-client 0.1.0b6) found two live-only faults that paper could not show. (1) With
+Polymarket's 5-share minimum, the $1-5 Kelly ladder on a $50 account would have blocked almost every live
+entry. Live now stakes a flat 5 shares (`queen_of_heaven.fixed_order_shares`; worst case 5 x 0.99 = $4.95,
+inside every $5 cap). (2) The live executor re-checked the profile's price/edge/stake gates at the limit
+price, so a 0.93 limit tripped the 0.90 ask cap and the 10% minimum return. It now checks them at the
+seen ask, as the paper broker does, while bounds and caps still use the limit. Added: an optional Relayer
+API key and background redemption of resolved winners; drawdown, minimum-balance and equity-floor checks
+on equity (cash + unredeemed winnings + open position) rather than cash; orders that exceed the cash on
+hand are skipped instead of hitting the exchange's balance error, which halts the bot. Also added
+`live_preflight.py` (read-only), `run_live.sh` (preflight / monitor / arm with a typed confirmation /
+stop / status), and `research/live_rehearsal.py` (the armed bot on real data, with a simulated exchange
+client). The server is in Finland and Polymarket's geoblock check passes; the current market has a
+5-share minimum and a 0.01 tick. At 5 shares (avg $4.25), V5's worst drawdown was $25-42 at L3 and up to
+$97 at L4 (forward days), so about $200 is the suggested bankroll. `.env` still holds placeholders, so
+nothing was authenticated.
+
+Live rehearsal finding (Nov 2, 19:35 UTC). In 2 hours, `research/live_rehearsal.py` (the armed bot with a
+simulated exchange client) placed no orders while paper V5 filled 4 times. Cause: the fixed 5-share
+sizing branch returned no `net_price`, so the strategy's `net_edge` was None, and `min_net_edge` (0.0)
+rejected every live entry as `queen_net_edge_too_low`. At 18:34:16, for example, the rehearsal saw UP
+ask 0.85 with edge +0.093 and refused it, while paper bought the same setup at 18:34:11. Fixed in
+`aries/sizing.py`. New tests: one builds an entry from `config_live.yaml` in live mode through the real
+candidate builder and both gate layers (it fails on the old code), and `live_preflight.py` runs the same
+sample entry. Also hardened: a "delayed" order is canceled and its matched part counted, like a resting
+one, and a balance rejection returned by the exchange (not raised) now triggers the back-off and the
+halt. Apart from the missing entries, the rehearsal's decision reasons matched paper's in the same
+windows. Rehearsal restarted on the fixed code at 19:40 UTC.
+Confirmed on the fixed code: at 20:04:00 the rehearsal bought DOWN, 5 shares, seen ask 0.85, limit 0.88,
+p 0.901, 240 s in ($4.25; MATCHED). Paper V5 took the same window and side one second later (seen 0.85,
+limit 0.88, p 0.901). The next decision in that window was `max_orders_per_window`.
+
+Nov 3 daily check (04:47 UTC). All sessions up, error logs empty. Polymarket retired Data API v1
+(`/trades` returns HTTP 410 "Data API v1 has been retired"), so the Nov 2 trades fetch got nothing and
+`build_dir.sh` still wrote an empty cache, which `build_forward.sh` would have taken as "day done".
+`research/fetch_trades.py` now uses v2 (`/v2/trades?condition=`, cursor pages, aiohttp, still taker side
+only). Re-fetched through v2, 27 Nov 1 windows came back identical to the stored v1 data (35,353 prints).
+`build_dir.sh` no longer writes a cache unless every window has its trades. Nov 2 rebuilt: 287 windows.
+Nov 2 forward2: V1N -3.75 (29; capped -3.90), V4N -3.36 (38; -3.80), V5N -3.88 (43; -4.31). Totals Oct
+24-Nov 2: V1N +10.26 (313; capped +1.07), V4N +9.36 (403; -6.52), V5N +5.33 (427; -4.76). SELECT is now
+decided (all three past 300): the highest capped total is V1N, +1.07 (+0.3c per trade, t 0.14), ahead of
+V5N -4.76 (-1.1c, t -0.54) and V4N -6.52 (-1.6c, t -0.75). Under the frozen rule, V1 is the recommended
+5m model. `config.yaml` and `config_live.yaml` have run V5 since the owner's Oct 24 switch, so switching
+back is the owner's call; nothing was changed. None of the three is distinguishable from zero at the
+capped fill. Stop rule, C1 at 1c from Oct 19: +5.38 over 358 (+1.5c, t 0.54), not triggered
+(`research/stop_rule.py`, now in `daily.sh`). V5H forward from Nov 2: L3 -1.20 (20 trades, 85% won), L4
+-1.19, against V5N L3 -4.31 (43). Paper vs backtest Nov 2: V5 35 of 36 shared windows on the same side
+(43 backtest trades, 41 paper fills), V1 24 of 25, V4 29 of 29. The one V5 side mismatch (06:30) was a
+canceled DOWN order followed 11 s later by a filled UP. Paper Nov 2 lost more than the backtest: V5
+-0.137 per $1 against -0.090. Recorded books Nov 1-2 (539 windows): V1 +0.27 (57), V4 +0.22 (72), V5
++0.60 (85), so Nov 2 alone was about -4.7 (V1), -3.6 (V4) and -3.7 (V5), in line with the capped prints.
+Pre-window setups lost again (V5 -1.35 over 13; without them V5 is +2.56 over 75). Live rehearsal
+overnight (19:40-04:57): 15 orders, all 5 shares (at most $4.50) and all matched, each in a window and on
+the side paper V5 also traded. Paper V5 had two more brief setups (21:30, 22:55) that the rehearsal's own
+feed missed; there was no live-only rejection. Paper Nov 3 to 04:57: V5 7/8 +$1.87, V1 7/8 +$3.31, V4 7/8
++$2.53, V5H 4/5 -$1.70, 15m 2/3 -$4.13.
+
+Live model switched to V1, with one-command arming (Nov 3, 15:25 UTC; owner: "the default selected setting
+should be the one making profits over all of them"). This is the frozen SELECT outcome; no gate or parameter
+was re-tuned. `config_live.yaml` now uses V1 (`twap_vol_multiplier` 1.25) and otherwise matches
+`config_5m_v1.yaml`, apart from mode, storage and the live stake keys. A unit test and the preflight now
+check that live trades exactly one paper bot's rule. The paper bots are unchanged: `config.yaml` stays V5,
+and `v1` is now the live twin. Dollar check at 5 shares, capped (`research/live_table.py`, new, read-only),
+Oct 24-Nov 2: V1 +$5.6 at L3 and -$33.4 at L4 (worst drawdown $22/$43), V5 -$18.9/-$82.9, V4 -$25.1/-$75.6.
+So V1 leads at both lags, matching the per-$1 SELECT totals (+1.07/-4.76/-6.52). On older data V5 led:
+holdout L3 +$9.4/day against V1 +$7.2, and Oct 19-23 +$58.7 against +$14.7. Since Oct 24, none of the
+three is distinguishable from zero. V1 at 5 shares, L3/L4 per day: holdout +$7.2/+$4.5, tuning
++$7.3/+$4.1, forward Oct 19-Nov 2 +$1.4/-$2.6. Paper on this server Nov 1-3, at the Kelly stake: V4 +$14.11
+(70 trades), V1 +$6.56 (58), V5 +$2.52 (80). `run_live.sh arm` now does everything:
+- it asks for any missing key and saves it in `.env` (new `keys` command, with hidden private-key input);
+- it runs the preflight first, which now names the paper twin and refuses a wallet with under $10 cash;
+- it asks for the typed confirmation, then sets the one-time exchange approvals if they are missing
+  (`setup_trading_approvals`, which skips any already set).
+These parts were tested against a fake client and in a scratch copy, never with real keys. `.env` and
+`.env.example` were regenerated from the new template; `.env` held only placeholders. The V5 rehearsal
+(24/24 matched since Nov 2 19:40) is archived as `aries_rehearsal_run2_v5.db`, and the rehearsal has run
+on V1 since 15:23. Tests: 180 pass.
+
+Daily check Nov 4 (fwd/1103, 287 windows; nothing re-tuned). Forward2 Nov 3: V1N +4.36 (27 trades; capped
++3.82), V4N +6.78 (41; +5.51), V5N +7.02 (42; +5.81), the best day since Nov 1. Totals Oct 24-Nov 3: V1N
++14.62 (340; capped +4.89), V4N +16.14 (444; -1.01), V5N +12.35 (469; +1.06). SELECT, decided on data to
+Nov 2, still ranks V1N first at capped fills; the live config runs V1. Stop rule, C1 at 1c from Oct 19:
++9.37 over 380 (+2.5c, t 0.93), not triggered. V5H forward Nov 2-3: L3 +0.67 (38 trades, 92% won), L4
++0.81; V5N over the same days: L3 +1.51 (85). Paper vs backtest Nov 3, same side in every shared window:
+- V5: 30 of 30. Backtest 42 trades, +0.167 per trade; paper 36 fills, +$13.25 on $99.55 (+0.133 per $1).
+- V1: 21 of 21. Backtest 27, +0.161; paper 26 fills, +$11.59 on $73.56 (+0.158).
+- V4: 32 of 32. Backtest 41, +0.165; paper 38 fills, +$21.36 on $111.87 (+0.191).
+The worst paper trade was V5's 11:55 UP at 0.52, a setup the print backtest did not have (-$4.36).
+Recorded books Nov 1-3 (826 windows): V1 +5.52 (89), V4 +7.65 (115), V5 +8.39 (126), so Nov 3 alone was
+about +5.3, +7.4 and +7.8. Pre-window setups were again flat to negative (V5 -0.37 over 25); V5 without them
+made +8.76 over 101. Weekly L3 capped, 10-29: V1N +0.7 (173), V4N -1.1 (228), V5N +1.3 (244).
+V1 live rehearsal, Nov 3 15:23 to Nov 4 04:47: 18 orders, all 5 shares (at most $4.50), all matched. It
+shared 10 windows with paper V1, all on the same side, and paper V1 traded no window the rehearsal missed.
+The rehearsal took 8 more, all winners (about +$5.30 before fees): in 5, paper's order was canceled because
+the ask had moved above its limit when the fill was checked 0.5 s after the decision (`paper.fill_delay_seconds`);
+in 3, paper logged no entry at that second. The simulated client fills at the ask at submit time, with no
+latency, so real live fills should fall between the two. Paper Nov 3: V5 34/36 +$13.25, V1 25/26 +$11.59,
+V4 37/38 +$21.36, V5H 17/18 +$1.95, 15m 4/6 -$6.10. Paper Nov 4 to 04:47: V5 3/4 -$3.01, V1 1/2 -$0.72,
+V4 6/7 +$2.80, V5H 3/4 -$1.47.

@@ -240,6 +240,29 @@ def test_unmatched_marketable_limit_is_canceled(tmp_path):
     assert db.list_live_order_audits()[0]["status"] == "CANCELED"
 
 
+def test_delayed_order_is_canceled_and_reconciled_like_a_resting_one(tmp_path):
+    executor, db, client = make_executor(tmp_path)
+    client.order_response = {"ok": True, "order_id": "delayed-1", "status": "delayed"}
+    client.order_details["delayed-1"] = {"size_matched": "1.5"}
+
+    result = submit(executor)
+
+    assert client.canceled == ["delayed-1"]
+    assert result.status == "MATCHED" and result.reason == "partially_matched_then_canceled"
+    assert db.list_live_order_audits()[0]["shares"] == 1.5
+
+
+def test_returned_balance_rejection_backs_off_and_halts(tmp_path):
+    executor, db, client = make_executor(tmp_path, rejection_backoff_seconds=30)
+    client.order_response = {"ok": False, "code": "not_enough_balance", "message": "not enough balance / allowance"}
+
+    result = submit(executor)
+
+    assert result.status == "REJECTED" and result.reason == "not_enough_balance"
+    assert executor.snapshot.orders_halted and executor.snapshot.halt_reason == "live_balance_or_allowance_error"
+    assert executor._last_rejection_at > 0
+
+
 def test_live_order_rejects_stale_account_state(tmp_path):
     executor, _, client = make_executor(tmp_path)
     executor.snapshot.refreshed_at = 0.0
@@ -797,3 +820,151 @@ def test_locked_live_buy_triggers_separately_armed_redeem(tmp_path):
             },
         }
     ]
+
+
+def test_live_queen_entry_gates_use_seen_ask_not_the_limit(tmp_path):
+    """The deployed live config: 5 shares, seen ask 0.88, model limit 0.93 (above max_pm_ask 0.90)."""
+    from aries.config import load_config
+    from aries.queen_of_heaven import ENTRY_REASON
+
+    config = load_config("config_live.yaml")
+    config["mode"] = "live"
+    config["live"].update(enabled=True, allow_real_orders=True, confirm_real_orders=LIVE_CONFIRMATION)
+    db = Database(str(tmp_path / "aries.db"))
+    logger = JsonlLogger(str(tmp_path / "decisions.jsonl"), str(tmp_path / "fills.jsonl"), console=False)
+    client = FakeClient()
+    client.order_response = {"ok": True, "order_id": "o1", "status": "matched",
+                             "making_amount": "4.40", "taking_amount": "5"}
+    executor = LiveExecutor(config, db, logger, client=client)
+    executor.snapshot.connected = True
+    executor.snapshot.refreshed_at = time.time()
+    executor.snapshot.collateral_balance_usdc = 50.0
+    executor.snapshot.session_start_balance_usdc = 50.0
+    now = time.time()
+    candidate = {"model_probability": 0.97, "edge": 0.09, "net_edge": 0.08, "role": "FIRST_ENTRY"}
+    kwargs = dict(timestamp=now, window_start=int(now) - 250, window_end=int(now) + 50, market_id="m1",
+                  token_id="up-token", side="UP", action="BUY", price=0.93, notional_usdc=5 * 0.93, shares=5.0,
+                  decision_id="d1", quote_ts=now, reason=ENTRY_REASON, shape_before=PositionShape(),
+                  fills_before=[], metadata={**candidate, "seconds_since_open": 250, "seconds_remaining": 50})
+
+    rejected = asyncio.run(executor.place_order(**kwargs))  # no seen price: gated at the 0.93 limit
+    assert rejected.status == "REJECTED" and rejected.reason.startswith("queen_")
+    accepted = asyncio.run(executor.place_order(**{**kwargs, "decision_id": "d2", "seen_price": 0.88}))
+    assert accepted.status == "MATCHED", accepted.reason
+    assert client.placed[-1]["price"] == 0.93 and client.placed[-1]["size"] == 5.0
+
+
+class RedeemClient(FakeClient):
+    """Fake client whose redeemable listing differs from the current-market listing."""
+
+    def __init__(self):
+        super().__init__()
+        self.redeemable = []
+        self.redeem_calls = []
+
+    def list_positions(self, **kwargs):
+        # wallet-wide listing (no market filter) vs the current-market listing
+        return FakePaginator(self.positions if kwargs.get("market") else self.redeemable)
+
+    async def redeem_positions(self, **kwargs):
+        self.redeem_calls.append(kwargs)
+
+        class Handle:
+            async def wait(self):
+                return {"transaction_hash": "0xabc", "transaction_id": "t1"}
+
+        return Handle()
+
+
+def test_unredeemed_winnings_count_toward_equity_and_get_redeemed(tmp_path):
+    executor, db, client = make_executor(tmp_path, max_session_drawdown_fraction=0.10)
+    redeem_client = RedeemClient()
+    executor.client = redeem_client
+    executor._relayer_configured = True
+    win = SimpleNamespace(condition_id="0x" + "1" * 64, size=5.0, current_value=5.0, redeemable=True)
+    lose = SimpleNamespace(condition_id="0x" + "2" * 64, size=5.0, current_value=0.0, redeemable=True)
+    unresolved = SimpleNamespace(condition_id="0x" + "3" * 64, size=5.0, current_value=4.0, redeemable=False)
+    redeem_client.redeemable = [win, unresolved, lose]
+
+    async def run():
+        snap = await executor.refresh_account(force=True)
+        await executor._redeem_task
+        return snap
+
+    snap = asyncio.run(run())
+    assert snap.collateral_balance_usdc == 100.0
+    assert snap.redeemable_value_usdc == 5.0 and snap.open_position_value_usdc == 4.0
+    assert snap.equity_usdc == 109.0 and snap.session_start_balance_usdc == 109.0
+    assert redeem_client.redeem_calls == [{"condition_id": win.condition_id}]  # resolved winners only
+    events = db._fetchall("select event_type, external_id from live_account_events")
+    assert events == [{"event_type": "redeem_confirmed", "external_id": "0xabc"}]
+
+
+def test_drawdown_halt_uses_equity_and_cash_shortfall_is_skipped(tmp_path):
+    executor, db, client = make_executor(tmp_path, max_session_drawdown_fraction=0.10)
+    executor.snapshot.session_start_balance_usdc = 100.0
+    # cash fell to 85 but 15 of winnings await redemption: equity 100, no drawdown halt
+    executor.snapshot.collateral_balance_usdc = 85.0
+    executor.snapshot.equity_usdc = 100.0
+    assert submit(executor).status == "MATCHED"
+    # equity really fell: halt
+    executor.snapshot.equity_usdc = 85.0
+    assert submit(executor, now=101.0).reason == "live_session_drawdown_limit"
+    # equity fine but not enough cash for the order: skipped, not halted
+    executor.snapshot.equity_usdc = 100.0
+    executor.snapshot.collateral_balance_usdc = 0.5
+    result = submit(executor, now=102.0)
+    assert result.reason == "live_collateral_below_order"
+    assert executor._orders_halted_reason is None
+
+
+def test_live_config_builds_a_tradeable_queen_candidate_end_to_end():
+    """The deployed config_live.yaml in live mode, through the real candidate builder and both gate layers.
+
+    Regression: the fixed 5-share sizing returned no net_price, so net_edge was None and every live entry
+    failed queen_net_edge_too_low (caught by research/live_rehearsal.py on Nov 2, 4 missed V5 entries).
+    """
+    from dataclasses import asdict
+
+    import pytest
+    from types import SimpleNamespace
+
+    from aries.config import load_config
+    from aries.queen_of_heaven import ENTRY_REASON, order_reject_reason, strategy_reject_reason
+    from aries.strategy import AriesBot
+
+    config = load_config("config_live.yaml")
+    config["mode"] = "live"
+    bot = SimpleNamespace(config=config, mode="live", live_executor=SimpleNamespace(
+        snapshot=SimpleNamespace(collateral_balance_usdc=200.0, session_start_balance_usdc=200.0)))
+    bot._sizing_bankroll = lambda: AriesBot._sizing_bankroll(bot)
+
+    candidate = AriesBot._build_candidate(bot, "UP", None, 0.85, 0.94, PositionShape(), [],
+                                          seconds_since_open=250, seconds_remaining=50)
+    assert candidate.valid, candidate.reason
+    assert candidate.shares == 5.0 and candidate.notional_usdc == pytest.approx(4.25)
+    assert candidate.net_edge == pytest.approx(0.94 - candidate.net_price) and candidate.net_edge > 0
+
+    prob = SimpleNamespace(p_up=0.94, p_down=0.06, confidence=0.88)
+    assert strategy_reject_reason(config, mode="live", candidate=candidate, prob=prob, indicators=object(),
+                                  binance_state=object(), market=object(), seconds_since_open=250,
+                                  seconds_remaining=50) is None
+    assert order_reject_reason(config, mode="live", action="BUY", price=0.85, notional_usdc=candidate.notional_usdc,
+                               reason=ENTRY_REASON, metadata={"candidate": asdict(candidate),
+                                                              "seconds_since_open": 250, "seconds_remaining": 50}) is None
+
+
+def test_live_config_trades_the_same_strategy_as_a_paper_bot():
+    """config_live.yaml must trade exactly one paper bot's rule (V1 config_5m_v1.yaml since Nov 3; V4 or V5 if the
+    owner switches), so that paper bot and the daily report show what live does. Only the mode, storage/report
+    paths, the live block and the live stake keys may differ. The preflight prints which bot it matches."""
+    import yaml
+
+    skip = ("mode", "live", "logging", "live_html", "database", "storage", "reports")
+    strip = lambda c: {k: v for k, v in c.items() if k not in skip}
+    live = strip(yaml.safe_load(open("config_live.yaml")))
+    for key in ("fixed_order_shares", "kelly_probability_shrink"):
+        live["queen_of_heaven"].pop(key)
+    twins = [path for path in ("config_5m_v1.yaml", "config_5m_v4.yaml", "config.yaml")
+             if strip(yaml.safe_load(open(path))) == live]
+    assert twins, "config_live.yaml matches no paper bot"

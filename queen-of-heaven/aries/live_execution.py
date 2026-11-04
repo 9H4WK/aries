@@ -60,6 +60,11 @@ class LiveAccountSnapshot:
     latest_event: Optional[str] = None
     latest_error: Optional[str] = None
     refreshed_at: Optional[float] = None
+    redeemable_value_usdc: float = 0.0  # resolved winning shares not yet redeemed to collateral
+    open_position_value_usdc: float = 0.0  # unresolved positions (all markets) at the data API's current value
+    equity_usdc: Optional[float] = None  # collateral + both of the above; used for the drawdown halt
+    auto_redeem: bool = False
+    last_redeem: Optional[str] = None
 
 
 class LiveExecutor:
@@ -86,6 +91,10 @@ class LiveExecutor:
         self._orders_halted_reason: Optional[str] = None
         self._user_stream_task: Optional[asyncio.Task[Any]] = None
         self._stream_market_id: Optional[str] = None
+        self._redeem_task: Optional[asyncio.Task[Any]] = None
+        self._redeem_attempted: dict[str, float] = {}
+        self._last_redeemable_refresh = 0.0
+        self._relayer_configured = False
 
     @property
     def mode(self) -> str:
@@ -151,6 +160,10 @@ class LiveExecutor:
             self._user_stream_task.cancel()
             await asyncio.gather(self._user_stream_task, return_exceptions=True)
             self._user_stream_task = None
+        if self._redeem_task:
+            self._redeem_task.cancel()
+            await asyncio.gather(self._redeem_task, return_exceptions=True)
+            self._redeem_task = None
         if self.client is not None:
             close = getattr(self.client, "close", None)
             if close is not None:
@@ -196,11 +209,17 @@ class LiveExecutor:
             self.snapshot.closed_positions_count = len(closed_positions)
             collateral_decimals = max(0, int(self._get("live.collateral_decimals", 6)))
             self.snapshot.collateral_balance_usdc = float(balance.balance) / (10 ** collateral_decimals)
+            await self._refresh_redeemable(now)
+            self.snapshot.equity_usdc = (
+                self.snapshot.collateral_balance_usdc
+                + self.snapshot.redeemable_value_usdc
+                + self.snapshot.open_position_value_usdc
+            )
             if self.snapshot.session_start_balance_usdc is None:
-                self.snapshot.session_start_balance_usdc = self.snapshot.collateral_balance_usdc
+                self.snapshot.session_start_balance_usdc = self.snapshot.equity_usdc
             start_balance = self.snapshot.session_start_balance_usdc or 0.0
             if start_balance > 0:
-                drawdown = max(0.0, start_balance - self.snapshot.collateral_balance_usdc)
+                drawdown = max(0.0, start_balance - self.snapshot.equity_usdc)
                 self.snapshot.session_drawdown_percent = (drawdown / start_balance) * 100.0
             self.snapshot.orders_halted = self._orders_halted_reason is not None
             self.snapshot.halt_reason = self._orders_halted_reason
@@ -293,6 +312,7 @@ class LiveExecutor:
         shape_before: PositionShape,
         fills_before: list[Fill],
         metadata: Optional[dict[str, Any]] = None,
+        seen_price: Optional[float] = None,
     ) -> LiveOrderResult:
         """Validate and submit a price-protected live BUY or SELL order.
 
@@ -316,6 +336,9 @@ class LiveExecutor:
             shape_before: Position shape before this live order.
             fills_before: Stored live fills before this order.
             metadata: Candidate/debug data stored in the live audit.
+            seen_price: The ask the strategy saw, when `price` is a BUY limit above it. The profile's
+                price/edge/stake gates are rechecked at this price, as the paper broker does; bounds,
+                notional and window caps use the limit (the worst case).
         """
         order_metadata = dict(metadata or {})
         payload = {
@@ -356,6 +379,7 @@ class LiveExecutor:
             shape_before=shape_before,
             fills_before=fills_before,
             metadata=order_metadata,
+            seen_price=seen_price,
         )
         if reject_reason:
             return self._store_rejection(payload, reject_reason)
@@ -406,9 +430,20 @@ class LiveExecutor:
                 response_payload.get("code") or response_payload.get("message") or "clob_order_rejected"
             )
             external_id = response_payload.get("order_id")
+            if not accepted:
+                # A rejection returned by the CLOB (not raised) gets the same back-off and balance halt as an exception.
+                self._last_rejection_at = clock.now()
+                if bool(self._get("live.halt_on_balance_error", True)) and str(
+                    response_payload.get("code", "")
+                ) == "not_enough_balance":
+                    self._orders_halted_reason = "live_balance_or_allowance_error"
+                    self.snapshot.orders_halted = True
+                    self.snapshot.halt_reason = self._orders_halted_reason
+                    self.logger.set_live_account_snapshot(asdict(self.snapshot))
+            # "delayed" (accepted, matching deferred) is resolved like "live": cancel, then count what matched.
             if (
                 accepted
-                and status == "LIVE"
+                and status in {"LIVE", "DELAYED"}
                 and external_id
                 and bool(self._get("live.cancel_unmatched_orders", True))
             ):
@@ -580,11 +615,106 @@ class LiveExecutor:
             )
         if api_key and api_secret and api_passphrase:
             credentials = ApiKeyCreds(key=api_key, secret=api_secret, passphrase=api_passphrase)
+        # Optional Relayer API key (polymarket.com -> Settings -> API Keys -> Relayer API Keys): lets the
+        # bot redeem resolved winning shares gaslessly. Without it, redeem on polymarket.com.
+        relayer_key = self._env_optional("live.relayer_api_key_env")
+        relayer_address = self._env_optional("live.relayer_api_key_address_env")
+        relayer = None
+        if relayer_key and relayer_address:
+            from polymarket.auth import RelayerApiKey
+
+            relayer = RelayerApiKey(key=relayer_key, address=relayer_address)
+        elif relayer_key or relayer_address:
+            raise RuntimeError(
+                "Set POLYMARKET_RELAYER_API_KEY and POLYMARKET_RELAYER_API_KEY_ADDRESS together, or neither."
+            )
+        self._relayer_configured = relayer is not None
         return await AsyncSecureClient.create(
             private_key=private_key,
             wallet=wallet,
             credentials=credentials,
+            api_key=relayer,
         )
+
+    @property
+    def auto_redeem_enabled(self) -> bool:
+        """Redeem resolved winners only when real orders are armed and a Relayer key is configured."""
+        return (
+            self.orders_armed
+            and self._relayer_configured
+            and bool(self._get("live.auto_redeem_resolved", True))
+        )
+
+    def _position_value(self, position: Any) -> float:
+        """Current USDC value of an SDK position row (size x current price)."""
+        value = getattr(position, "current_value", None)
+        if value is not None:
+            return max(0.0, float(value))
+        size = float(getattr(position, "size", 0.0) or 0.0)
+        price = float(getattr(position, "cur_price", 0.0) or 0.0)
+        return max(0.0, size * price)
+
+    async def _refresh_redeemable(self, now: float) -> None:
+        """Value every wallet position (unredeemed winners + unresolved) and start a background
+        redeem of resolved winners when enabled.
+
+        Wallet-wide, sorted by current value, so the never-redeemed worthless losers that pile up
+        sort last and cannot push winners or open positions off the first page.
+        """
+        interval = max(5.0, float(self._get("live.redeemable_refresh_seconds", 15)))
+        if now - self._last_redeemable_refresh < interval:
+            return
+        self._last_redeemable_refresh = now
+        try:
+            page = await self.client.list_positions(
+                size_threshold=0.0, sort_by="CURRENT", sort_direction="DESC", page_size=100
+            ).first_page()
+            rows = [row for row in page.items if float(getattr(row, "size", 0.0) or 0.0) > 0]
+        except Exception as error:
+            self.snapshot.latest_error = f"wallet_positions:{self._safe_error(error)}"
+            return
+        winners = [row for row in rows if getattr(row, "redeemable", False) and self._position_value(row) > 0]
+        self.snapshot.redeemable_value_usdc = sum(self._position_value(row) for row in winners)
+        self.snapshot.open_position_value_usdc = sum(
+            self._position_value(row) for row in rows if not getattr(row, "redeemable", False)
+        )
+        self.snapshot.auto_redeem = self.auto_redeem_enabled
+        if not self.auto_redeem_enabled or (self._redeem_task and not self._redeem_task.done()):
+            return
+        retry = max(60.0, float(self._get("live.redeem_retry_seconds", 600)))
+        pending = []
+        for row in winners:
+            condition_id = str(getattr(row, "condition_id", "") or "")
+            if condition_id and condition_id not in pending and now - self._redeem_attempted.get(condition_id, 0.0) >= retry:
+                pending.append(condition_id)
+        if pending:
+            for condition_id in pending:
+                self._redeem_attempted[condition_id] = now
+            self._redeem_task = asyncio.create_task(self._redeem_conditions(pending))
+
+    async def _redeem_conditions(self, condition_ids: list[str]) -> None:
+        """Redeem resolved markets one by one (gasless relayer); every outcome is stored as an account event."""
+        timeout = max(30.0, float(self._get("live.redeem_timeout_seconds", 300)))
+        for condition_id in condition_ids:
+            event = {"created_at": clock.now(), "market_id": condition_id, "external_id": None}
+            try:
+                handle = await self.client.redeem_positions(condition_id=condition_id)
+                outcome = await asyncio.wait_for(handle.wait(), timeout=timeout)
+                payload = self._as_payload(outcome) if outcome is not None else {}
+                event.update(event_type="redeem_confirmed", external_id=payload.get("transaction_hash"),
+                             payload_json=payload)
+                self.snapshot.last_redeem = f"ok {condition_id[:10]}"
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                event.update(event_type="redeem_failed", payload_json={"error": self._safe_error(error)})
+                self.snapshot.last_redeem = f"failed {condition_id[:10]}: {self._safe_error(error)[:80]}"
+            try:
+                self.db.insert_live_account_event(event)
+            except Exception:
+                pass
+            self.logger.set_live_account_snapshot(asdict(self.snapshot))
+        self._last_redeemable_refresh = 0.0  # re-read balances/redeemables on the next refresh
 
     async def _consume_user_stream(self, market_id: str) -> None:
         """Persist authenticated order/trade events from the user stream."""
@@ -632,6 +762,7 @@ class LiveExecutor:
         shape_before: PositionShape,
         fills_before: list[Fill],
         metadata: dict[str, Any],
+        seen_price: Optional[float] = None,
     ) -> Optional[str]:
         """Return the first live safety rejection reason, or None if allowed."""
         if not self.orders_armed:
@@ -661,21 +792,35 @@ class LiveExecutor:
                 return "live_sell_mode_not_enabled"
 
         minimum_balance = max(0.0, float(self._get("live.minimum_collateral_balance_usdc", 10.0)))
-        if (
-            action == "BUY"
-            and self.snapshot.collateral_balance_usdc is not None
-            and self.snapshot.collateral_balance_usdc < minimum_balance
-        ):
+        account_value = (
+            self.snapshot.equity_usdc
+            if self.snapshot.equity_usdc is not None
+            else self.snapshot.collateral_balance_usdc
+        )
+        if action == "BUY" and account_value is not None and account_value < minimum_balance:
             return "live_minimum_balance_reached"
         max_drawdown = max(0.0, float(self._get("live.max_session_drawdown_fraction", 0.15)))
         start_balance = self.snapshot.session_start_balance_usdc
+        equity = (
+            self.snapshot.equity_usdc
+            if self.snapshot.equity_usdc is not None
+            else self.snapshot.collateral_balance_usdc
+        )
         if (
             action == "BUY"
             and start_balance
-            and self.snapshot.collateral_balance_usdc is not None
-            and self.snapshot.collateral_balance_usdc < start_balance * (1.0 - max_drawdown)
+            and equity is not None
+            and equity < start_balance * (1.0 - max_drawdown)
         ):
             return "live_session_drawdown_limit"
+        if (
+            action == "BUY"
+            and self.snapshot.collateral_balance_usdc is not None
+            and notional_usdc > self.snapshot.collateral_balance_usdc + 1e-9
+        ):
+            # Not enough cash right now (e.g. winnings not yet redeemed): skip this order without the
+            # exchange's balance error, which would halt the bot.
+            return "live_collateral_below_order"
         if not decision_id:
             return "decision_id_missing"
         if price is None:
@@ -731,11 +876,14 @@ class LiveExecutor:
             if shares > held + 1e-9:
                 return "sell_exceeds_live_held_shares"
         shape_after = apply_trade(risk_shape, action, side, shares, notional_usdc)
-        balance = (
-            float(self.snapshot.collateral_balance_usdc)
-            if self.snapshot.collateral_balance_usdc is not None
-            else float(self._get("account.balance_usdc", 0.0))
-        )
+        # Account value for the equity floor: cash plus unredeemed winnings and the open position
+        # (same basis as session_start_balance_usdc); cash alone is checked above.
+        if self.snapshot.equity_usdc is not None:
+            balance = float(self.snapshot.equity_usdc)
+        elif self.snapshot.collateral_balance_usdc is not None:
+            balance = float(self.snapshot.collateral_balance_usdc)
+        else:
+            balance = float(self._get("account.balance_usdc", 0.0))
         queen_entry = reason == QUEEN_ENTRY_REASON
         high_conviction = reason == "high_conviction_same_side_add"
         max_notional, max_loss = window_risk_caps(
@@ -830,12 +978,13 @@ class LiveExecutor:
         )
         if len(buy_fills) >= max_orders:
             return "max_orders_per_window"
+        gate_price = seen_price if seen_price is not None and action == "BUY" else price
         queen_reason = queen_order_reject_reason(
             self.config,
             mode=self.mode,
             action=action,
-            price=price,
-            notional_usdc=notional_usdc,
+            price=gate_price,
+            notional_usdc=shares * gate_price if gate_price else notional_usdc,
             reason=reason,
             metadata=metadata,
         )

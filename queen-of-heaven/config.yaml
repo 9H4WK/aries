@@ -2,7 +2,7 @@
 mode: "paper"
 
 account:
-  balance_usdc: 50.0 # Paper account reference. Current $3 worst-case window loss is 3% of balance.
+  balance_usdc: 20.0 # Paper account reference. Current $3 worst-case window loss is 3% of balance.
 
 bot:
   name: "aries" # Bot display name.

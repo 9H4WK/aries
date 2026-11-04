@@ -416,8 +416,10 @@ class JsonlLogger:
                 f"Open orders: {live.get('open_orders_count', 0)}",
                 f"Recent trades: {live.get('recent_trades_count', 0)}",
                 f"Positions: {live.get('open_positions_count', 0)} open / {live.get('closed_positions_count', 0)} closed",
+                f"Equity: ${self._fmt(live.get('equity_usdc'), 2)} (unredeemed wins ${self._fmt(live.get('redeemable_value_usdc'), 2)})",
                 f"Session drawdown: {self._fmt(live.get('session_drawdown_percent'), 1)}%",
                 f"Orders halted: {red if live.get('orders_halted') else green}{live.get('orders_halted', False)}{reset}",
+                f"Auto-redeem: {'on' if live.get('auto_redeem') else 'off'} | last: {self._fmt(live.get('last_redeem'))}",
                 f"Last event: {self._fmt(live.get('latest_event'))}",
             ]
             if live.get("halt_reason"):

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from .growth_sizing import GrowthSizingMetrics, account_scale, growth_sizing_metrics
+from .growth_sizing import GrowthSizingMetrics, account_scale, growth_sizing_metrics, net_execution_price
 from .models import PositionShape
 
 
@@ -105,6 +105,24 @@ def size_for_price(
         and bool(config.get("queen_of_heaven", {}).get("enabled", False))
     )
     used_allowed_notional_fallback = False
+    fixed_shares = config.get("queen_of_heaven", {}).get("fixed_order_shares") if queen_entry else None
+    if fixed_shares:
+        # Flat stake of N shares (live: the CLOB minimum, 5). Kelly does not add edge on these trades
+        # (research/sizing_study.py); the window notional cap still applies.
+        min_shares = float(config["sizing"].get("min_order_shares", 1.0))
+        if min_order_shares_override is not None:
+            min_shares = max(min_shares, float(min_order_shares_override))
+        shares = max(float(fixed_shares), min_shares)
+        notional = shares * price
+        remaining = None
+        if shape is not None and max_window_notional_usdc is not None:
+            remaining = max(0.0, max_window_notional_usdc - shape.total_cost)
+        if remaining is not None and notional > remaining + 1e-9:
+            return SizingDecision(False, "fixed_shares_above_window_cap", notional, shares, 0, min_shares * price, False,
+                                  net_price=net_execution_price(config, price))
+        # net_price feeds the strategy's net-edge gate; without it every entry fails queen_net_edge_too_low.
+        return SizingDecision(True, "sized_fixed_shares", notional, shares, 0, min_shares * price, False,
+                              net_price=net_execution_price(config, price), allowed_notional_usdc=remaining)
     step, clip = choose_clip(config, role, orders_in_window, same_side_count)
     metrics = GrowthSizingMetrics()
     if (
