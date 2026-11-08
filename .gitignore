@@ -34,3 +34,11 @@ research/*.gz
 .claude/
 .vscode/
 .idea/
+**/research/data*/
+**/research/fwd/
+**/research/binance_zips/
+queen-of-heaven/rec/
+*.pkl
+*.npz
+*.zip
+queen-of-heaven/config_live_armed.yaml
