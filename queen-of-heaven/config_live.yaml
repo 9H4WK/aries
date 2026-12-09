@@ -374,7 +374,7 @@ risk:
   max_window_notional_usdc: 5.0 # High-conviction branch total BUY cost cap.
   max_window_loss_usdc: 5.0 # One-sided high-conviction max loss.
   max_orders_per_window: 1 # One profile entry per market.
-  min_account_equity_fraction: 0.50 # Reject orders whose worst case crosses 50% of starting equity.
+  min_account_equity_fraction: 0.25 # Reject orders whose worst case crosses 25% of starting equity.
   max_same_side_adds: 0 # Block normal repeated same-side buys.
   min_shape_improvement_usdc: 0.01 # Minimum repair/lock improvement.
   allow_repair_at_small_negative_edge: true # Allow repair even with tiny negative edge.
@@ -499,7 +499,7 @@ live:
   max_total_actions_per_window: 8
   max_window_notional_usdc: 5.0 # Independent live hard spend limit reconstructed from matched audits.
   minimum_collateral_balance_usdc: 10.0 # Halt new live orders before a small account is exhausted.
-  max_session_drawdown_fraction: 0.50 # Halt new live orders after losing 50% from process start.
+  max_session_drawdown_fraction: 0.25 # Halt new live orders after losing 25% from process start.
   halt_on_balance_error: true # Require restart/review after a CLOB balance or allowance error.
   collateral_decimals: 6
   conditional_decimals: 6

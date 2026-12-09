@@ -955,16 +955,25 @@ def test_live_config_builds_a_tradeable_queen_candidate_end_to_end():
 
 
 def test_live_config_trades_the_same_strategy_as_a_paper_bot():
-    """config_live.yaml must trade exactly one paper bot's rule (V1 config_5m_v1.yaml since Nov 3; V4 or V5 if the
+    """config_live.yaml must trade exactly one paper bot's rule (V4 config_5m_v4.yaml; V1 or V5 if the
     owner switches), so that paper bot and the daily report show what live does. Only the mode, storage/report
-    paths, the live block and the live stake keys may differ. The preflight prints which bot it matches."""
+    paths, the live block, the live stake keys and the live-only per-order equity floor may differ. The
+    preflight prints which bot it matches."""
     import yaml
 
     skip = ("mode", "live", "logging", "live_html", "database", "storage", "reports")
     strip = lambda c: {k: v for k, v in c.items() if k not in skip}
-    live = strip(yaml.safe_load(open("config_live.yaml")))
+
+    def comparable(config):
+        # The live session may use a tighter per-order equity floor than its paper twin; that is a
+        # capital-safety setting, not a strategy gate (docs/LIVE.md "Hard limits"). Everything else in
+        # `risk` must still match.
+        config.get("risk", {}).pop("min_account_equity_fraction", None)
+        return config
+
+    live = comparable(strip(yaml.safe_load(open("config_live.yaml"))))
     for key in ("fixed_order_shares", "kelly_probability_shrink"):
         live["queen_of_heaven"].pop(key)
     twins = [path for path in ("config_5m_v1.yaml", "config_5m_v4.yaml", "config.yaml")
-             if strip(yaml.safe_load(open(path))) == live]
+             if comparable(strip(yaml.safe_load(open(path)))) == live]
     assert twins, "config_live.yaml matches no paper bot"

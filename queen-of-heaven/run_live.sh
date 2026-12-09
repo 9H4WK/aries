@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Real-money launcher for the Queen of Heaven bot. Owner use only. The strategy is whatever config_live.yaml
-# trades (V1 since Nov 3: the best forward model under the frozen SELECT rule; its paper twin is tmux v1).
+# trades (V4: the most stress-robust profile; its paper twin is tmux v4).
 #
 #   ./run_live.sh arm         GO LIVE. Asks for any missing key (saved in .env), runs the read-only preflight,
 #                             asks you to type I_UNDERSTAND_REAL_ORDERS, sets the one-time exchange approvals

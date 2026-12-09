@@ -56,53 +56,47 @@ and it stops at the $10 minimum. Claim at least daily, or add the key.
 
 ## What the live bot does
 
-- **Strategy: V1 Queen of Heaven**, the same rule as the paper bot `v1` (`config_5m_v1.yaml`).
+- **Strategy: V4 Queen of Heaven**, the same rule as the paper bot `v4` (`config_5m_v4.yaml`).
   - It takes one BUY per 5-minute window, at 230-290 s, when the model is at least 90%, the ask is
     0.60-0.90 and the edge is at least 2c after fees.
   - It skips setups that already stood before 230 s, holds to resolution and never sells.
-  - A unit test and the preflight check that live trades exactly that paper bot's rule, so `v1` and the
+  - A unit test and the preflight check that live trades exactly that paper bot's rule, so `v4` and the
     daily report show what live does.
-- **Why V1:** the pre-registered SELECT rule (frozen Oct 24, before the data it uses) picks the model
-  with the highest forward total once V1/V4/V5 each have 300 trades. On Oct 24-Nov 2 V1 led every measure
-  (capped fills, prints 3 s late = L3, or 4 s = L4):
-
-  | Oct 24 - Nov 2 | per $1, L3 | $ at 5 shares, L3 | $ at 5 shares, L4 | worst drawdown, L3 / L4 |
-  |---|---|---|---|---|
-  | **V1** (live) | +1.07 (313 trades) | +$5.6 | -$33.4 | $22 / $43 |
-  | V5 (paper main) | -4.76 (427) | -$18.9 | -$82.9 | $42 / $99 |
-  | V4 | -6.52 (403) | -$25.1 | -$75.6 | $41 / $87 |
-
-  V5 made more on older data (Aug 14-Oct 23), which is why it became the paper main on Oct 24. Since then,
-  none of the three is distinguishable from zero. To switch models, set
-  `queen_of_heaven.twap_vol_multiplier` in `config_live.yaml` to 1.075 for V5. V4 also needs
-  `twap_vol_horizon_seconds: 30` and 0.85. Preflight shows which paper bot it then matches.
+- **Why V4:** V4 is the most robust config in the 14-week multi-week test. It was the best under slower
+  fills (L4 `+74.04` per $1), the best worst-case stress total (`+30.75` across L3/L4/+1c/+2c), and the
+  best mean/std and mean/maxDD. V5 had a higher base total (`+179.11` vs `+160.79`) but was less resilient
+  to fill delays, and V4 was the strongest config in the most recent live week. It is not a free lunch:
+  Oct 19-Nov 3 was only +$1.7/day at L3 and negative at L4, so keep the stake at 5 shares and expect
+  flat-to-negative stretches. To switch models, set `queen_of_heaven.twap_vol_multiplier` in
+  `config_live.yaml` to 1.075 for V5 (drop `twap_vol_horizon_seconds`), or 1.25 for V1. Preflight shows
+  which paper bot it then matches.
 - **Order:** a marketable limit for **5 shares** (the CLOB minimum), with the limit at the seen ask + 3c
   or the model limit. It fills at the book price, at most the limit, so the worst case is 5 x 0.99 = $4.95.
   An order that does not match at once is canceled; a partial fill is kept and recorded.
 - **Hard limits:**
   - $5 per window, 1 order per window, 3 s between orders, and a 30 s back-off after a rejection.
-  - New orders halt after a 50% session drawdown, measured on equity (cash + unredeemed winnings + open
-    position).
+  - New orders halt after a 25% session drawdown, measured on equity (cash + unredeemed winnings + open
+    position), and the same 25% floor is enforced on each order's worst case.
   - They also halt below $10 of equity, or after any balance/allowance error (restart to clear).
 - **Not used live:** sells, merges, and Kelly sizing. Kelly adds no edge on these trades; see
   `research/sizing_study.py` in `queen_of_heaven_v2.md`.
 
 ## Size and expectations
 
-The table is a backtest of V1 at 5 shares per trade (`research/live_table.py`). Fills are capped at the
+The table is a backtest of V4 at 5 shares per trade (`research/live_table.py`). Fills are capped at the
 seen ask. Prints are shifted 3 s (L3, about the bot's measured speed) or 4 s (L4, one second slower).
 
 | Period | L3 per day | L3 worst drawdown | L4 per day | L4 worst drawdown |
 |---|---|---|---|---|
-| Aug 14 - Sep 20 (holdout) | +$7.2 | -$27 | +$4.5 | -$70 |
-| Sep 21 - Oct 18 (tuning) | +$7.3 | -$19 | +$4.1 | -$24 |
-| Oct 19 - Nov 2 (forward) | +$1.4 | -$22 | -$2.6 | -$59 |
-| of which Oct 24 - Nov 2 | +$0.6 | -$22 | -$3.3 | -$43 |
+| Aug 14 - Sep 20 (holdout) | +$8.7 | -$27 | +$5.8 | -$63 |
+| Sep 21 - Oct 18 (tuning) | +$9.2 | -$18 | +$5.5 | -$24 |
+| Oct 19 - Nov 3 (forward) | +$1.7 | -$41 | -$3.3 | -$103 |
 
 **The edge has mostly gone on the forward days.** Expect roughly break-even to a slow loss until that
-changes. A $200 bankroll keeps the 50% halt ($100) beyond every drawdown above; $50 would very likely halt
-within days. Losses come in $3-4.65 steps, and wins in $0.50-2. The daily report (`logs/daily/DATE.txt`)
-scores V1N every day; the stop rule is in there too.
+changes. The 25% halt therefore matters: on $200 it stops new orders at a $50 drawdown, which is above V4's
+L3 forward drawdown ($41) but below the L4 one ($103), so slow fills can still trigger it. $50 would very
+likely halt within days. Losses come in $3-4.65 steps, and wins in $0.50-2. The daily report
+(`logs/daily/DATE.txt`) scores V4N every day; the stop rule is in there too.
 
 ## Verified (no real orders)
 
@@ -125,9 +119,7 @@ scores V1N every day; the stop rule is in there too.
   simulated exchange client in place of Polymarket. It fills when the live ask is at or below the limit,
   and otherwise exercises the cancel path. Report: `python research/live_rehearsal.py --report`.
   - Its first run caught a live-only bug that blocked every entry (fixed).
-  - On V5 (Nov 2 19:40 - Nov 3 15:23), it placed 24 orders, all 5 shares, all matched, and refused a second
-    order in a window. That run is archived as `aries_rehearsal_run2_v5.db`.
-  - It has run on V1 since Nov 3 15:23. First order: 15:34:30 UP, 5 shares, seen ask 0.87, limit 0.90,
-    matched, V1 model 0.909. Paper V5 bought the same setup at the same second. Paper V1 sampled that
-    one-second BTC spike on its own feed and logged no entry, a feed-timing difference already seen
-    between the paper bots.
+  - Historical: on V5 (Nov 2 19:40 - Nov 3 15:23) it placed 24 orders, all 5 shares, all matched, and
+    refused a second order in a window (`aries_rehearsal_run2_v5.db`); it also ran on V1 from Nov 3.
+  - On V4 (Dec 9), it placed one matched 5-share BUY at limit 0.90 ($4.00), model 0.921, 235 s into the
+    window, and refused a second order in the same window.

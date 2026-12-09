@@ -540,7 +540,7 @@ bankroll.
 
 **Queen of Heaven server: skip this section.** Going live there takes two commands and no config edits:
 `./run_live.sh keys` (stores the keys in `queen-of-heaven/.env`, chmod 600) and `./run_live.sh arm`.
-The live strategy is preset in `config_live.yaml` (V1, the best forward model). See `docs/LIVE.md`.
+The live strategy is preset in `config_live.yaml` (V4, the most stress-robust profile). See `docs/LIVE.md`.
 The rest of this section describes the generic manual setup.
 
 Install the current official beta SDK through the project requirements:
