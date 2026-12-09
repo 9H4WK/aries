@@ -498,8 +498,8 @@ live:
   max_sells_per_window: 3
   max_total_actions_per_window: 8
   max_window_notional_usdc: 5.0 # Independent live hard spend limit reconstructed from matched audits.
-  minimum_collateral_balance_usdc: 10.0 # Halt new live orders before a small account is exhausted.
-  max_session_drawdown_fraction: 0.25 # Halt new live orders after losing 25% from process start.
+  minimum_collateral_balance_usdc: 5.0 # Absolute floor: no BUY below $5 equity (25% of a $20 deposit).
+  max_session_drawdown_fraction: 0.75 # Halt new live orders after losing 75% from process start (keeps the 25% floor).
   halt_on_balance_error: true # Require restart/review after a CLOB balance or allowance error.
   collateral_decimals: 6
   conditional_decimals: 6

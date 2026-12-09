@@ -6,8 +6,8 @@ and are unaffected. Nothing trades real money until you arm it yourself.
 ## Go live (nothing to configure)
 
 1. Fund your Polymarket account. **The exchange minimum is 5 shares, so each order costs $3.00-$4.95.**
-   $20 is a short live **smoke test** (about 2-4 orders; it will halt after roughly $10 of losses). Fund
-   **about $200** if you want to evaluate the edge rather than just the plumbing. See "Size and
+   $20 is a short live **smoke test**: a run may draw down to a **$5 floor** (at most about $15 lost).
+   Fund **about $200** if you want to evaluate the edge rather than just the plumbing. See "Size and
    expectations".
 2. Start a shell yourself (`ssh` to the server), then run:
 
@@ -42,7 +42,7 @@ also run `nano .env`; the file explains each line.
 
 Without the Relayer key, winning shares stay unredeemed until you click Claim on polymarket.com. The bot
 counts them in equity, so the drawdown halt is not fooled. It skips any order it cannot pay for in cash,
-and it stops at the $10 minimum. Claim at least daily, or add the key.
+and it stops at the $5 floor. Claim at least daily, or add the key.
 
 ## Other commands
 
@@ -50,7 +50,7 @@ and it stops at the $10 minimum. Claim at least daily, or add the key.
   - Without keys it checks the clock, the SDK and the live config, including the strategy's paper twin and
     a sample entry through the live sizing and both gate layers. It also checks the server region (Finland:
     allowed) and the current market's minimum size (5) and tick (0.01).
-  - With keys it also authenticates and reads the wallet type, cash (at least $10, or arming is refused),
+  - With keys it also authenticates and reads the wallet type, cash (at least $5, or arming is refused),
     allowances, open orders and unredeemed winnings.
   - It places no orders. A WARN on the Relayer key is fine if you claim manually.
 - `./run_live.sh monitor`: the authenticated account panel in tmux `live`, with no orders.
@@ -78,11 +78,11 @@ and it stops at the $10 minimum. Claim at least daily, or add the key.
   An order that does not match at once is canceled; a partial fill is kept and recorded.
 - **Hard limits:**
   - $5 per window, 1 order per window, 3 s between orders, and a 30 s back-off after a rejection.
-  - New orders halt after a 25% session drawdown, measured on equity (cash + unredeemed winnings + open
-    position), and the same 25% floor is enforced on each order's worst case. On $200 that is $50; on $20
-    it is $5, about one order, so the $20 account usually stops after roughly two losing trades.
-  - They also halt below $10 of equity (half of a $20 deposit), or after any balance/allowance error
-    (restart to clear).
+  - A run may draw down to **25% of its starting equity**: new orders halt after a 75% session drawdown,
+    and every order is also checked so its own worst case cannot take equity below 25% of the session
+    start. On $20 that is a **$5 floor** (at most about $15 lost); on $200 it is $50.
+  - They also halt below $5 of equity (the absolute floor), or after any balance/allowance error (restart
+    to clear).
 - **Not used live:** sells, merges, and Kelly sizing. Kelly adds no edge on these trades; see
   `research/sizing_study.py` in `queen_of_heaven_v2.md`.
 
@@ -93,14 +93,14 @@ and it stops at the $10 minimum. Claim at least daily, or add the key.
 The bot cannot trade below **5 shares** (the exchange minimum), so one order costs $3.00-$4.95. On a $20
 account that is **15-25% per trade**, which makes $20 a *plumbing test*, not a strategy evaluation:
 
-- The 25% halt is $5, about one order. Because the halt is checked before each order, the account can take
-  roughly **two 5-share losses (about $10)** before new orders stop; the $10 minimum-equity floor is the
-  hard backstop. Losing the whole $20 would require the checks to be bypassed.
-- Expect **2-4 orders** in a session, then a halt on a losing streak. That is enough to confirm keys,
+- A run may lose up to **75%**: on $20 the floor is **$5**, so the most it can lose is about **$15**. Every
+  order is also checked so its own worst case cannot breach that floor, so the bot skips the last order
+  once another 5-share loss would take it below $5 (usually leaving about $6-9, depending on the ask).
+- Expect **3-4 losing orders** before the floor stops new orders. That is enough to confirm keys,
   approvals, a real fill, settlement, redemption and `status`. It is not enough to judge the edge.
 - If a winner is unredeemed, **cash** (not equity) limits the next order. Without the Relayer key, Claim on
   polymarket.com to let the bot reuse the money.
-- With **$200**, 5 shares is 2.5% per order and the 25% halt is $50, which spans several losses. That is the
+- With **$200**, 5 shares is 2.5% per order and the 25% floor is $50, which spans several losses. That is the
   smallest sensible bankroll for judging the strategy; the table below is at that stake.
 
 ### Backtest at 5 shares
@@ -115,8 +115,8 @@ seen ask. Prints are shifted 3 s (L3, about the bot's measured speed) or 4 s (L4
 | Oct 19 - Nov 3 (forward) | +$1.7 | -$41 | -$3.3 | -$103 |
 
 **The edge has mostly gone on the forward days.** Expect roughly break-even to a slow loss until that
-changes. The 25% halt therefore matters: on $200 it stops new orders at a $50 drawdown, which is above V4's
-L3 forward drawdown ($41) but below the L4 one ($103), so slow fills can still trigger it; on $20 the halt
+changes. The 25% floor therefore matters: on $200 new orders stop at a $50 drawdown, which is above V4's
+L3 forward drawdown ($41) but below the L4 one ($103), so slow fills can still trigger it; on $20 the floor
 is only $5, so treat the deposit as spent test money. Losses come in $3-4.65 steps, and wins in $0.50-2. The
 daily report (`logs/daily/DATE.txt`) scores V4N every day; the stop rule is in there too.
 
