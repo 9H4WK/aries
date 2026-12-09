@@ -116,7 +116,7 @@ try:
     from aries.queen_of_heaven import ENTRY_REASON, order_reject_reason, strategy_reject_reason
     from aries.strategy import AriesBot
     bot = SimpleNamespace(config=config, mode="live", live_executor=SimpleNamespace(
-        snapshot=SimpleNamespace(collateral_balance_usdc=200.0, session_start_balance_usdc=200.0)))
+        snapshot=SimpleNamespace(collateral_balance_usdc=20.0, session_start_balance_usdc=20.0)))
     bot._sizing_bankroll = lambda: AriesBot._sizing_bankroll(bot)
     cand = AriesBot._build_candidate(bot, "UP", None, 0.85, 0.94, PositionShape(), [], seconds_since_open=250, seconds_remaining=50)
     why = (cand.reason if not cand.valid else
@@ -169,7 +169,7 @@ async def account():
         cash = float(bal.balance) / 10 ** int(live.get("collateral_decimals", 6))
         floor = float(live.get("minimum_collateral_balance_usdc", 10))
         check(f"collateral (pUSD/USDC) cash >= ${floor:g}", cash >= floor, f"${cash:.2f}" + (
-            "" if cash >= floor else ": fund the wallet (about $200) or Claim winnings on polymarket.com; if the "
+            "" if cash >= floor else ": fund the wallet or Claim winnings on polymarket.com; if the "
             "account is funded, POLYMARKET_DEPOSIT_WALLET in .env is probably empty or not your Polymarket address"))
         allowances = dict(getattr(bal, "allowances", {}) or {})
         check("exchange allowances present", bool(allowances) and all(int(v) > 0 for v in allowances.values()),

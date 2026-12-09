@@ -965,10 +965,11 @@ def test_live_config_trades_the_same_strategy_as_a_paper_bot():
     strip = lambda c: {k: v for k, v in c.items() if k not in skip}
 
     def comparable(config):
-        # The live session may use a tighter per-order equity floor than its paper twin; that is a
-        # capital-safety setting, not a strategy gate (docs/LIVE.md "Hard limits"). Everything else in
-        # `risk` must still match.
+        # The live session may use a tighter per-order equity floor and its own account baseline; those
+        # are capital settings, not strategy gates (docs/LIVE.md "Hard limits"). Everything else in
+        # `risk` must still match, and the paper twin keeps its cumulative-experiment balance.
         config.get("risk", {}).pop("min_account_equity_fraction", None)
+        config.get("account", {}).pop("balance_usdc", None)
         return config
 
     live = comparable(strip(yaml.safe_load(open("config_live.yaml"))))

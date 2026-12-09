@@ -2,7 +2,7 @@
 mode: "live_monitor" # STANDBY (no orders). Do not edit to go live: fill .env, then ./run_live.sh arm (docs/LIVE.md). The armed copy is generated.
 
 account:
-  balance_usdc: 50.0 # Paper account reference. Current $3 worst-case window loss is 3% of balance.
+  balance_usdc: 20.0 # Fallback/reference only; live sizing and halts use the real exchange equity.
 
 bot:
   name: "aries" # Bot display name.

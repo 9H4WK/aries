@@ -5,7 +5,10 @@ and are unaffected. Nothing trades real money until you arm it yourself.
 
 ## Go live (nothing to configure)
 
-1. Fund your Polymarket account with **about $200** (see "Size and expectations").
+1. Fund your Polymarket account. **The exchange minimum is 5 shares, so each order costs $3.00-$4.95.**
+   $20 is a short live **smoke test** (about 2-4 orders; it will halt after roughly $10 of losses). Fund
+   **about $200** if you want to evaluate the edge rather than just the plumbing. See "Size and
+   expectations".
 2. Start a shell yourself (`ssh` to the server), then run:
 
    ```
@@ -76,12 +79,31 @@ and it stops at the $10 minimum. Claim at least daily, or add the key.
 - **Hard limits:**
   - $5 per window, 1 order per window, 3 s between orders, and a 30 s back-off after a rejection.
   - New orders halt after a 25% session drawdown, measured on equity (cash + unredeemed winnings + open
-    position), and the same 25% floor is enforced on each order's worst case.
-  - They also halt below $10 of equity, or after any balance/allowance error (restart to clear).
+    position), and the same 25% floor is enforced on each order's worst case. On $200 that is $50; on $20
+    it is $5, about one order, so the $20 account usually stops after roughly two losing trades.
+  - They also halt below $10 of equity (half of a $20 deposit), or after any balance/allowance error
+    (restart to clear).
 - **Not used live:** sells, merges, and Kelly sizing. Kelly adds no edge on these trades; see
   `research/sizing_study.py` in `queen_of_heaven_v2.md`.
 
 ## Size and expectations
+
+### A $20 first live test (smoke test, not a bankroll)
+
+The bot cannot trade below **5 shares** (the exchange minimum), so one order costs $3.00-$4.95. On a $20
+account that is **15-25% per trade**, which makes $20 a *plumbing test*, not a strategy evaluation:
+
+- The 25% halt is $5, about one order. Because the halt is checked before each order, the account can take
+  roughly **two 5-share losses (about $10)** before new orders stop; the $10 minimum-equity floor is the
+  hard backstop. Losing the whole $20 would require the checks to be bypassed.
+- Expect **2-4 orders** in a session, then a halt on a losing streak. That is enough to confirm keys,
+  approvals, a real fill, settlement, redemption and `status`. It is not enough to judge the edge.
+- If a winner is unredeemed, **cash** (not equity) limits the next order. Without the Relayer key, Claim on
+  polymarket.com to let the bot reuse the money.
+- With **$200**, 5 shares is 2.5% per order and the 25% halt is $50, which spans several losses. That is the
+  smallest sensible bankroll for judging the strategy; the table below is at that stake.
+
+### Backtest at 5 shares
 
 The table is a backtest of V4 at 5 shares per trade (`research/live_table.py`). Fills are capped at the
 seen ask. Prints are shifted 3 s (L3, about the bot's measured speed) or 4 s (L4, one second slower).
@@ -94,9 +116,9 @@ seen ask. Prints are shifted 3 s (L3, about the bot's measured speed) or 4 s (L4
 
 **The edge has mostly gone on the forward days.** Expect roughly break-even to a slow loss until that
 changes. The 25% halt therefore matters: on $200 it stops new orders at a $50 drawdown, which is above V4's
-L3 forward drawdown ($41) but below the L4 one ($103), so slow fills can still trigger it. $50 would very
-likely halt within days. Losses come in $3-4.65 steps, and wins in $0.50-2. The daily report
-(`logs/daily/DATE.txt`) scores V4N every day; the stop rule is in there too.
+L3 forward drawdown ($41) but below the L4 one ($103), so slow fills can still trigger it; on $20 the halt
+is only $5, so treat the deposit as spent test money. Losses come in $3-4.65 steps, and wins in $0.50-2. The
+daily report (`logs/daily/DATE.txt`) scores V4N every day; the stop rule is in there too.
 
 ## Verified (no real orders)
 
