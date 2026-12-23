@@ -31,7 +31,7 @@ from .queen_of_heaven import enabled_for_mode as queen_enabled_for_mode
 from .queen_of_heaven import strategy_reject_reason as queen_strategy_reject_reason
 from .queen_of_heaven import setup_holds as queen_setup_holds
 from .queen_of_heaven import setup_started_before_window as queen_setup_started_before_window
-from .twap_probability import estimate as twap_estimate
+from .twap_probability import estimate as twap_estimate, estimate_ensemble as twap_estimate_ensemble
 from .reporter import Reporter
 from .risk import (
     account_equity_floor_passes,
@@ -109,7 +109,9 @@ class AriesBot:
         interval = int(self.config.get_path("bot.interval_seconds", 300))
         current_start = current_window_start(int(now), interval)
         if bool(self.config.get_path("timing.require_clean_window", True)):
-            return current_start + interval
+            current_start += interval
+        if self.mode == "paper":
+            return max(current_start, int(self.config.get_path("timing.paper_first_window", 0)))
         return current_start
 
     def run(self) -> None:
@@ -922,11 +924,15 @@ class AriesBot:
     def _queen_twap_probability(self, prob, binance_state, market, now: float):
         """Replace the heuristic probability with the calibrated TWAP model for Queen mode."""
         mode = getattr(self, "mode", str(self.config.get("mode", "paper")))
-        if str(self.config.get_path("queen_of_heaven.probability_model", "heuristic")) != "twap":
+        model = str(self.config.get_path("queen_of_heaven.probability_model", "heuristic"))
+        if model not in ("twap", "twap_ensemble"):
             return prob
         if not queen_enabled_for_mode(self.config, mode) or prob.p_up is None:
             return prob
-        twap = twap_estimate(self.config, binance_state.bars, int(market.window_start_ts), int(now))
+        if model == "twap_ensemble":
+            twap = twap_estimate_ensemble(self.config, binance_state.bars, int(market.window_start_ts), int(now))
+        else:
+            twap = twap_estimate(self.config, binance_state.bars, int(market.window_start_ts), int(now))
         if twap is None:
             return replace(prob, p_up=None, p_down=None, confidence=0.0, reason="twap_history_missing")
         return replace(

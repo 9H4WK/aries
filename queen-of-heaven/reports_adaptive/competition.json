@@ -1,0 +1,22 @@
+{
+  "reset_utc": "2026-12-23T12:30:35+00:00",
+  "first_window": 1798029900,
+  "starting_balance": 20.0,
+  "models": {
+    "V5": "config.yaml",
+    "V1": "config_5m_v1.yaml",
+    "V4": "config_5m_v4.yaml",
+    "V4Q": "config_5m_v4q.yaml",
+    "S4X": "config_5m_s4x.yaml",
+    "ENSX": "config_5m_ensx.yaml",
+    "L18R": "config_5m_l18r.yaml",
+    "S4T": "config_5m_s4t.yaml",
+    "V5H": "config_5m_v5h.yaml",
+    "15M": "config_15m.yaml",
+    "Surge": "config_5m_surge.yaml",
+    "Relay": "config_5m_relay.yaml",
+    "Blend": "config_5m_blend.yaml",
+    "BlendV2": "config_5m_blend_v2.yaml",
+    "BlendV3": "config_5m_blend_v3.yaml"
+  }
+}

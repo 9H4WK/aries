@@ -1,0 +1,7 @@
+numpy>=1.26,<3
+scipy>=1.11,<2
+aiohttp>=3.9,<4
+websockets>=13,<16
+PyYAML>=6,<7
+pytest>=8,<10
+polymarket-client==0.1.0b6

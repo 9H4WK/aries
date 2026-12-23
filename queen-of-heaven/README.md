@@ -2,6 +2,16 @@
 
 Aries is a BTC 5-minute Polymarket strategy bot focused on BTC `UP` / `DOWN` window markets. It reads Binance BTC price pressure, evaluates both Polymarket sides, and can route the same approved decisions to paper trading or the guarded Polymarket CLOB V2 executor.
 
+## Paper competition
+
+Run `./run_bots.sh standings` to see the rankings in the terminal and refresh `reports_adaptive/standings.csv`. The round that started on 23 December 2026 has 15 separate accounts at 20 USDC each. It counts markets opening from 12:45 UTC. Only settled trades affect returns. Multiple fills in a market count once. Open markets are shown separately.
+
+Use `./run_bots.sh adaptive status` for the shared session with all five new bots. If the server restarts, `./run_bots.sh` starts the original roster and recorder, and `./run_bots.sh adaptive` resumes the five new bots together. Restarting keeps existing results. The roster and start time are in `reports_adaptive/competition.json`. Earlier paper runs are archived in `reports_archive/20261223-before-reset/`.
+
+## Adaptive five-minute bots
+
+[See the five YAML files and launch commands](adaptive/SETTINGS.md). Run `./run_bots.sh blend_v3` for paper or `./run_live.sh check blend_v3` for an offline settings check. The real-money launcher requires interactive confirmation.
+
 ## Phase 1 vs Phase 2
 
 Phase 1 was a dry-run engine:

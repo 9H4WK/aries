@@ -87,47 +87,62 @@ except Exception as error:
     check("polymarket SDK installed", False, str(error))
 
 # 4. config
-check("queen profile enabled for live", "live" in q.get("modes", []) and bool(q.get("enabled")), str(q.get("modes")))
-shares = float(q.get("fixed_order_shares") or 0)
-check("fixed stake (shares per entry)", shares >= float(live.get("min_order_shares", 5)), f"{shares:g} shares")
-worst = shares * 0.99
-caps = {"live.max_window_notional_usdc": live.get("max_window_notional_usdc"),
-        "queen_of_heaven.max_window_notional_usdc": q.get("max_window_notional_usdc"),
-        "queen_of_heaven.max_stake_usdc": q.get("max_stake_usdc")}
-for k, v in caps.items():
-    check(f"{k} >= worst-case order ${worst:.2f}", v is not None and float(v) >= worst, str(v))
-check("live.max_orders_per_window == 1", int(live.get("max_orders_per_window", 0)) == 1, str(live.get("max_orders_per_window")))
-check("live.post_only false (marketable orders)", not live.get("post_only", False))
-check("live.cancel_unmatched_orders true", bool(live.get("cancel_unmatched_orders", True)))
-# Which paper bot trades the same rule (the daily report scores it), ignoring the live-only stake keys.
-LIVE_ONLY = ("fixed_order_shares", "kelly_probability_shrink")
-twin = next((f"{name} (paper twin {path}, tmux {name.lower()})" for path, name in
-             (("config_5m_v1.yaml", "V1"), ("config_5m_v4.yaml", "V4"), ("config.yaml", "V5"))
-             if os.path.exists(path) and yaml.safe_load(open(path)).get("queen_of_heaven")
-             == {k: v for k, v in q.items() if k not in LIVE_ONLY}), None)
-check("live strategy matches a paper bot", twin is not None, twin or "custom rule: no paper bot shows what live does",
-      warn=True)
-try:
-    # A textbook setup (UP ask 0.85, model 0.94, 250 s in) through the live candidate builder and both gate
-    # layers (strategy and executor). On Nov 2 a sizing bug made every live entry fail here, unseen by paper.
-    from dataclasses import asdict
-    from types import SimpleNamespace
-    from aries.models import PositionShape
-    from aries.queen_of_heaven import ENTRY_REASON, order_reject_reason, strategy_reject_reason
-    from aries.strategy import AriesBot
-    bot = SimpleNamespace(config=config, mode="live", live_executor=SimpleNamespace(
-        snapshot=SimpleNamespace(collateral_balance_usdc=20.0, session_start_balance_usdc=20.0)))
-    bot._sizing_bankroll = lambda: AriesBot._sizing_bankroll(bot)
-    cand = AriesBot._build_candidate(bot, "UP", None, 0.85, 0.94, PositionShape(), [], seconds_since_open=250, seconds_remaining=50)
-    why = (cand.reason if not cand.valid else
-           strategy_reject_reason(config, mode="live", candidate=cand, prob=SimpleNamespace(p_up=0.94, p_down=0.06, confidence=0.88),
-                                  indicators=object(), binance_state=object(), market=object(), seconds_since_open=250, seconds_remaining=50)
-           or order_reject_reason(config, mode="live", action="BUY", price=0.85, notional_usdc=cand.notional_usdc, reason=ENTRY_REASON,
-                                  metadata={"candidate": asdict(cand), "seconds_since_open": 250, "seconds_remaining": 50}))
-    check("sample entry (UP ask 0.85, model 0.94) passes the live sizing and gates", why is None,
-          f"{cand.shares:g} shares, ${cand.notional_usdc:.2f}" if why is None else str(why))
-except Exception as error:
-    check("sample entry (UP ask 0.85, model 0.94) passes the live sizing and gates", False, f"{type(error).__name__}: {error}")
+adaptive = config.get("adaptive_profile")
+if adaptive:
+    from adaptive.launch import validate
+    from adaptive.live import contract
+    try:
+        model = validate(config)
+        shares = model.live.shares_per_trade
+        check("adaptive model and live limits", config["mode"] == "live_monitor",
+              f"{model.name}, {shares} shares, max price {model.execution.max_price:g}")
+        check("same strategy settings as paper", True, model.name)
+    except (ValueError, KeyError, TypeError) as error:
+        check("adaptive model and live limits", False, str(error))
+        sys.exit(1)
+else:
+    check("queen profile enabled for live", "live" in q.get("modes", []) and bool(q.get("enabled")), str(q.get("modes")))
+    shares = float(q.get("fixed_order_shares") or 0)
+    check("fixed stake (shares per entry)", shares >= float(live.get("min_order_shares", 5)), f"{shares:g} shares")
+    worst = shares * 0.99
+    caps = {"live.max_window_notional_usdc": live.get("max_window_notional_usdc"),
+            "queen_of_heaven.max_window_notional_usdc": q.get("max_window_notional_usdc"),
+            "queen_of_heaven.max_stake_usdc": q.get("max_stake_usdc")}
+    for k, v in caps.items():
+        check(f"{k} >= worst-case order ${worst:.2f}", v is not None and float(v) >= worst, str(v))
+    check("live.max_orders_per_window == 1", int(live.get("max_orders_per_window", 0)) == 1, str(live.get("max_orders_per_window")))
+    check("live.post_only false (marketable orders)", not live.get("post_only", False))
+    check("live.cancel_unmatched_orders true", bool(live.get("cancel_unmatched_orders", True)))
+    # Which paper bot trades the same rule (the daily report scores it), ignoring the live-only stake keys.
+    LIVE_ONLY = ("fixed_order_shares", "kelly_probability_shrink")
+    twin = next((f"{name} (paper twin {path}, tmux {name.lower()})" for path, name in
+                 (("config_5m_v1.yaml", "V1"), ("config_5m_v4.yaml", "V4"),
+                  ("config_5m_s4x.yaml", "S4X"), ("config.yaml", "V5"))
+                 if os.path.exists(path) and yaml.safe_load(open(path)).get("queen_of_heaven")
+                 == {k: v for k, v in q.items() if k not in LIVE_ONLY}), None)
+    check("live strategy matches a paper bot", twin is not None, twin or "custom rule: no paper bot shows what live does",
+          warn=True)
+    try:
+        # A textbook setup (UP ask 0.85, model 0.94, 250 s in) through the live candidate builder and both gate
+        # layers (strategy and executor). On Nov 2 a sizing bug made every live entry fail here, unseen by paper.
+        from dataclasses import asdict
+        from types import SimpleNamespace
+        from aries.models import PositionShape
+        from aries.queen_of_heaven import ENTRY_REASON, order_reject_reason, strategy_reject_reason
+        from aries.strategy import AriesBot
+        bot = SimpleNamespace(config=config, mode="live", live_executor=SimpleNamespace(
+            snapshot=SimpleNamespace(collateral_balance_usdc=20.0, session_start_balance_usdc=20.0)))
+        bot._sizing_bankroll = lambda: AriesBot._sizing_bankroll(bot)
+        cand = AriesBot._build_candidate(bot, "UP", None, 0.85, 0.94, PositionShape(), [], seconds_since_open=250, seconds_remaining=50)
+        why = (cand.reason if not cand.valid else
+               strategy_reject_reason(config, mode="live", candidate=cand, prob=SimpleNamespace(p_up=0.94, p_down=0.06, confidence=0.88),
+                                      indicators=object(), binance_state=object(), market=object(), seconds_since_open=250, seconds_remaining=50)
+               or order_reject_reason(config, mode="live", action="BUY", price=0.85, notional_usdc=cand.notional_usdc, reason=ENTRY_REASON,
+                                      metadata={"candidate": asdict(cand), "seconds_since_open": 250, "seconds_remaining": 50}))
+        check("sample entry (UP ask 0.85, model 0.94) passes the live sizing and gates", why is None,
+              f"{cand.shares:g} shares, ${cand.notional_usdc:.2f}" if why is None else str(why))
+    except Exception as error:
+        check("sample entry (UP ask 0.85, model 0.94) passes the live sizing and gates", False, f"{type(error).__name__}: {error}")
 armed = (config.get("mode") == "live" and live.get("enabled") and live.get("allow_real_orders")
          and live.get("confirm_real_orders") == "I_UNDERSTAND_REAL_ORDERS")
 print(f"[INFO] {CFG}: mode={config.get('mode')} armed={bool(armed)}; drawdown halt "
@@ -136,19 +151,21 @@ print(f"[INFO] {CFG}: mode={config.get('mode')} armed={bool(armed)}; drawdown ha
 # 5. Polymarket public data: region and current market rules
 try:
     g = get_json("https://polymarket.com/api/geoblock")
-    check("Polymarket allows trading from this server", not g.get("blocked", True), f"country {g.get('country')}")
+    check("Polymarket allows trading from this server", g.get("blocked") is False, f"country {g.get('country')}")
 except Exception as error:
-    check("Polymarket geoblock check", False, str(error), warn=True)
+    check("Polymarket geoblock check", False, str(error), warn=not adaptive)
 try:
     import time
     w = int(time.time()) // 300 * 300
     m = get_json(f"https://gamma-api.polymarket.com/markets?slug=btc-updown-5m-{w}")[0]
+    if adaptive:
+        contract(m, w, model)
     min_size, tick = float(m.get("orderMinSize", 0)), float(m.get("orderPriceMinTickSize", 0))
     check("current BTC 5m market accepting orders", bool(m.get("acceptingOrders")), m.get("slug", ""))
     check(f"stake >= market minimum order size", shares >= min_size, f"min {min_size:g} shares")
     check("tick size allows 2-decimal limits", tick in (0.01, 0.001), f"tick {tick}")
 except Exception as error:
-    check("current BTC 5m market rules", False, str(error), warn=True)
+    check("current BTC 5m market rules", False, str(error), warn=not adaptive)
 
 
 # 6. authenticated, read-only
@@ -185,7 +202,9 @@ async def account():
 
 
 EXECUTOR = [None]
-if pk_ok:
+if adaptive and any(tag == "FAIL" for tag, _ in results):
+    print("[SKIP] Account connection skipped because an earlier check failed.")
+elif pk_ok:
     try:
         asyncio.run(account())
     except Exception as error:

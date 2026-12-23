@@ -1,0 +1,51 @@
+# BTC five-minute model. Direct launch always runs paper. Restart after editing.
+# Check offline with python -m adaptive.paper --bot BlendV2 --check-config
+mode: paper
+bot:
+  name: BlendV2
+  interval_seconds: 300
+
+account:
+  balance_usdc: 20.0  # Starting paper cash in USDC
+
+paper:
+  shares_per_trade: 5
+  execution_delay_ms: 500  # Minimum wait before checking the arrival book
+  fill_timeout_ms: 1500    # Measured from the decision
+
+# Real orders require run_live.sh arm and the shared config_live.yaml risk controls.
+live:
+  shares_per_trade: 5      # Independent of the simulated stake
+  max_window_notional_usdc: 5.0  # Can tighten the shared limit
+
+# Shared by paper, replay and live.
+execution:
+  taker_fee_rate: 0.07     # Fee per share = rate * price * (1 - price)
+  max_price: 0.95          # Absolute ceiling, including any price tolerance
+  limit_tolerance: 0.01
+  limit_edge_floor: 0.025  # Raw probability minus fee-inclusive limit cost
+
+signal:
+  min_seconds_since_open: 150
+  max_seconds_since_open: 290
+  min_ask: 0.40
+  max_spread: 0.05
+  structural_weight: 0.50  # Remainder uses the fitted score in adaptive/weights.json
+
+entry:
+  min_confidence: 0.82  # Raw probability for the chosen side
+  min_edge: 0.05        # Raw probability minus fee-inclusive ask cost
+  max_ask: 0.90
+  impulse_seconds: 2    # Supported horizons are 0.5, 2, 5 and 10
+  min_impulse: 0.55     # In units of estimated remaining price uncertainty
+
+# Additional entry route. Both exchanges must still agree on direction.
+high_confidence_entry:
+  min_confidence: 0.95
+  min_edge: 0.03
+  max_ask: 0.93
+  impulse_seconds: 2
+  min_impulse: 0.55
+
+# Only changes reported probabilities. Uses adaptive/blend_v2_weights.json.
+calibrate_probability: true
