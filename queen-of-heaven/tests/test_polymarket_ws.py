@@ -75,3 +75,21 @@ def test_lag_unknown_without_exchange_timestamp():
     store = PolymarketQuoteStore()
     store.apply_message({"event_type": "book", "asset_id": "up", "bids": [], "asks": [{"price": "0.5", "size": "1"}]})
     assert store.quote("up").lag is None
+
+
+def test_dual_book_rejects_late_copy_and_requires_fresh_paired_depth(monkeypatch):
+    import time
+    from adaptive.feeds import live_book
+    stream = make_stream(5)
+    a, b = PolymarketQuoteStore(), PolymarketQuoteStore()
+    now = time.time()
+    monkeypatch.setattr("aries.polymarket_ws.clock.now", lambda: now)
+    msg = dict(event_type="book", asset_id="up", timestamp=now, bids=[],
+               asks=[dict(price="0.62", size="5")])
+    stream.merge(a, msg)
+    assert live_book(stream, stream.token_ids, 0, 5) is None
+    stream.merge(b, dict(msg, timestamp=now-.2, asks=[]))
+    assert stream.quote_store.best_ask["up"] == .62
+    stream.merge(a, dict(msg, asset_id="down"))
+    assert live_book(stream, stream.token_ids, 0, 5).asks[0] == (.62, 5.)
+    assert live_book(stream, stream.token_ids, 0, 5, now+.01) is None

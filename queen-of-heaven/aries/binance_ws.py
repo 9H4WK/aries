@@ -6,7 +6,7 @@ from collections import deque
 from typing import Optional
 
 import aiohttp
-import websockets
+from .binance_feed import consume
 
 from .models import BinanceState
 from . import clock
@@ -82,20 +82,14 @@ class BinanceStream:
         )
 
     async def _run_forever(self) -> None:
-        while not self._stop.is_set():
-            try:
-                async with websockets.connect(self.url, ping_interval=20, ping_timeout=20) as ws:
-                    heartbeat = asyncio.create_task(self._heartbeat(ws))
-                    try:
-                        async for raw in ws:
-                            self._handle_message(raw)
-                            if self._stop.is_set():
-                                break
-                    finally:
-                        heartbeat.cancel()
-            except Exception as exc:
-                print(f"BINANCE_WS reconnecting after error: {exc}", flush=True)
-                await asyncio.sleep(2)
+        await consume(self.url, self._apply_data, now=clock.now,
+                      heartbeat=self._heartbeat, reset=self._disconnected, on_pong=self._pong)
+
+    def _pong(self, sent):
+        self._alive_ts = sent
+
+    def _disconnected(self):
+        self._alive_ts = None
 
     async def _heartbeat(self, ws) -> None:
         """Ping every second. Binance answers after the data it has already queued, so a pong
@@ -106,7 +100,8 @@ class BinanceStream:
             try:
                 await asyncio.wait_for(await ws.ping(), timeout=5.0)
             except asyncio.TimeoutError:
-                continue
+                await ws.close()
+                return
             except Exception:
                 return
             self._alive_ts = sent
@@ -119,13 +114,14 @@ class BinanceStream:
             return self.latest_ts
         if self._trade_lag is not None and self._trade_lag > float(self.config["binance"].get("max_trade_lag_seconds", 2.0)):
             return self.latest_ts
-        return max(self.latest_ts, self._alive_ts)
+        return max(self.latest_ts, min(self._alive_ts, self.latest_ts + 10))
 
     def _handle_message(self, raw: str) -> None:
         msg = json.loads(raw)
-        data = msg.get("data", msg)
+        self._apply_data(msg.get("data", msg), clock.now())
+
+    def _apply_data(self, data, now):
         event_type = data.get("e")
-        now = clock.now()
 
         if event_type in ("trade", "aggTrade"):
             price = float(data["p"])

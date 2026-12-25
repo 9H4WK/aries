@@ -20,11 +20,12 @@ import aiohttp
 import websockets
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from aries.polymarket_ws import PolymarketQuoteStore  # noqa: E402
+from aries.binance_feed import BTC_TRADES, consume  # noqa: E402
+from aries.polymarket_ws import PolymarketQuoteStore, PolymarketStream  # noqa: E402
 
 RTDS_URL = "wss://ws-live-data.polymarket.com"
 COINBASE_URL = "wss://ws-feed.exchange.coinbase.com"
-BINANCE_URL = "wss://stream.binance.com:9443/ws/btcusdt@aggTrade"
+BINANCE_URL = BTC_TRADES
 PM_URL = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
 GAMMA_URL = "https://gamma-api.polymarket.com/events?slug=btc-updown-{}-{}"
 MARKETS = ((300, "5m", "pm"), (900, "15m", "pm15"))  # (interval, slug label, row tag)
@@ -106,17 +107,15 @@ async def coinbase(out, stop):
 
 
 async def binance(out, stop):
-    async with websockets.connect(BINANCE_URL, ping_interval=20) as ws:
-        last = 0.0
-        async for raw in ws:
-            if stop.is_set():
-                return
-            recv = time.time()
-            if recv - last < 0.1:
-                continue
+    last = 0.0
+
+    def record(msg, recv):
+        nonlocal last
+        if not stop.is_set() and recv - last >= .1:
             last = recv
-            msg = json.loads(raw)
             out.write(["bn", recv, int(msg["T"]), float(msg["p"])])
+
+    await consume(BINANCE_URL, record)
 
 
 async def window_tokens(session, window, label="5m"):
@@ -139,36 +138,30 @@ async def polymarket(out, stop, interval=300, label="5m", tag="pm"):
                 await asyncio.sleep(3)
                 continue
             store = PolymarketQuoteStore()
-            last = None
+            stream = PolymarketStream({"mode": "paper", "polymarket": {"websocket_url": PM_URL}},
+                                      [up, down], store)
+            last, last_row = None, 0.
+
+            def record():
+                nonlocal last, last_row
+                now = time.time()
+                if (now >= window + interval or len(stream.depth_at) != 2
+                        or now - min(stream.depth_at.values()) > 3):
+                    return
+                row = (store.best_bid.get(up), store.best_ask.get(up),
+                       store.best_bid.get(down), store.best_ask.get(down))
+                if row != last or now - last_row >= 1:
+                    last, last_row = row, now
+                    out.write([tag, now, window, *row])
+
+            stream.changed = record
+            await stream.start()
             try:
-                async with websockets.connect(PM_URL, ping_interval=None, max_size=None) as ws:
-                    await ws.send(json.dumps({"assets_ids": [up, down], "type": "market", "custom_feature_enabled": True}))
-                    last_ping = last_data = last_row = time.time()
-                    while not stop.is_set() and int(time.time()) // interval * interval == window:
-                        if time.time() - last_ping > 10:
-                            await ws.send("PING")
-                            last_ping = time.time()
-                        if time.time() - last_data > 8:
-                            raise ConnectionError("polymarket stream stalled")
-                        try:
-                            raw = await asyncio.wait_for(ws.recv(), 1)
-                        except asyncio.TimeoutError:
-                            raw = None
-                        if raw is not None and raw != "PONG":
-                            try:
-                                store.apply_message(json.loads(raw))
-                                last_data = time.time()
-                            except json.JSONDecodeError:
-                                pass
-                        uq, dq = store.quote(up), store.quote(down)
-                        row = (uq.bid, uq.ask, dq.bid, dq.ask)
-                        # Write on change, plus a 1s heartbeat so gaps in the file mean a dead feed.
-                        if row != last or time.time() - last_row >= 1.0:
-                            last, last_row = row, time.time()
-                            out.write([tag, last_row, window, *row])
-            except Exception as exc:
-                print(f"POLYMARKET_WS {label} reconnecting after error: {exc}", flush=True)
-                await asyncio.sleep(2)
+                while not stop.is_set() and time.time() < window + interval:
+                    await asyncio.sleep(min(.5, max(.01, window + interval - time.time())))
+                    record()
+            finally:
+                await stream.stop()
 
 
 async def main():

@@ -4,13 +4,12 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = {"Surge": "config_5m_surge.yaml", "Relay": "config_5m_relay.yaml",
-         "Blend": "config_5m_blend.yaml", "BlendV2": "config_5m_blend_v2.yaml",
-         "BlendV3": "config_5m_blend_v3.yaml"}
-
-ROUND = ROOT / "reports_adaptive" / "competition.json"
+ROUND = ROOT / "competition.json"
+COMPETITION = json.loads(ROUND.read_text())
+FILES = COMPETITION["adaptive"]
+LAB_FILES = COMPETITION["blend_lab"]
 
 
 def first_paper_window():
     """A shared start time for the current paper round, including restarts."""
-    return int(json.loads(ROUND.read_text())["first_window"]) if ROUND.exists() else 0
+    return int(COMPETITION["first_window"])

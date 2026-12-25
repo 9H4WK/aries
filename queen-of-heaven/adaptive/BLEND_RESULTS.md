@@ -52,24 +52,9 @@ A directional call can be correct even if the purchase never executes. Calibrati
 * Once recording resumed on December 23, a separate check used 42 settled markets starting from 08:10 through 11:35 UTC. Despite the short warm-up history, Blend and V2 made three calls, V3 made two, and each version filled the same single winning trade. This is too little independent data to validate any advantage. The age and depth of the displayed liquidity still need forward testing.
 * All 1,341 December 10–19 signal decisions were reproduced by recomputing each with only its preceding 940 seconds of input. The original Blend's 1,020 calls over all 27 days matched the earlier export. This checks decision logic and time ordering, not real execution.
 
-## Run the paper comparison
+## Current paper competition
 
-For individual YAML files and one-command launches, see [Settings and launch commands](SETTINGS.md).
-
-From the existing repository use the following command. No signing key, wallet or real order API is used.
-
-```bash
-cd /root/aries/queen-of-heaven
-../.venv/bin/python -m adaptive.paper --compare-all-blends
-```
-
-All versions share one set of public feeds and a decision clock. Each has a separate 20 USDC starting paper balance. Allow at least 15 minutes for the initial history. The runner checks fresh depth for five shares after a delay and rejects stale or undersized quotes. Stop with Ctrl+C. A restart uses the same ledger and checks unfinished settlements. Status includes counts of retained, missed and additional **settled** trades relative to Blend.
-
-```bash
-../.venv/bin/python -m adaptive.paper --compare-all-blends --status
-```
-
-The dedicated database is `reports_adaptive/blend_trio.db`. Use `--compare-blend` for Blend and V2 only, with `reports_adaptive/blend_pair.db`. Use `--bot BlendV2` or `--bot BlendV3` individually. The original default selection stays unchanged. Use separate database paths for separate experiments. Five shares near the maximum price can cost about 24% of the initial test balance. This is a fixed simulation size.
+The original Blend has retired. Use the [active roster and commands](SETTINGS.md) for BlendV2 and the primary BlendV3. The historical comparison remains available for offline replay with local datasets.
 
 ## Offline verification in the download
 

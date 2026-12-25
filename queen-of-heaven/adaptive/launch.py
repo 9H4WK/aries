@@ -13,18 +13,24 @@ import yaml
 from . import FILES, ROOT
 from .config import profile
 
+# Editing the paper roster alone must never expand the live selection.
+LIVE_PROFILES = frozenset({"Relay", "BlendV2", "BlendV3"})
+
 
 def resolve(value):
     for name, file in FILES.items():
         slug = file.removeprefix("config_5m_").removesuffix(".yaml")
         if value.lower() in (name.lower(), slug, file):
             return name
-    raise ValueError("Choose surge, relay, blend, blend_v2 or blend_v3")
+    raise ValueError("Choose relay, blend_v2 or blend_v3")
 
 
 def validate(config):
     """Check the same stake and hard limits before confirmation and at startup."""
-    cfg = profile(config["adaptive_profile"]["name"])
+    name = config["adaptive_profile"]["name"]
+    if name not in LIVE_PROFILES or name not in FILES:
+        raise ValueError("This profile is paper-only")
+    cfg = profile(name)
     if asdict(cfg) != config["adaptive_profile"]:
         raise ValueError("Model settings changed after selection. Run the launcher again.")
     if config["bot"]["interval_seconds"] != 300 or config["bot"]["name"] != cfg.name:

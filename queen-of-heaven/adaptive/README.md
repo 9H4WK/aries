@@ -1,43 +1,23 @@
 # Adaptive BTC bots
 
-**[Settings and launch commands for all five models](SETTINGS.md)** cover paper, account monitoring and the guarded live launcher. The historical results below are simulations.
+See [current paper signals](PAPER_SIGNALS.md) for the version running in the two paper groups and its limitations.
 
-**Blend update.** See [BlendV2 and BlendV3](BLEND_RESULTS.md) for the latest comparison, reproducible offline replay and three-way paper mode. The study below describes the original versions.
-
-Research snapshot dated 23 December 2026. All dates and times are UTC. The final complete five-minute market in the local test starts at 13:55 on December 19.
-
-**Test Blend first in paper mode.** It led the ten existing profiles by simulated net profit with fewer losing trades and a smaller drawdown than S4X, the highest-profit incumbent in the common replay. The existing L18R still made fewer mistakes. The evidence does not establish that all three will outperform, or that any of them can make money with real orders. Execution prices are the largest uncertainty.
+[Settings and launch commands](SETTINGS.md) cover paper trading, account monitoring and the guarded live launcher. [Blend results](BLEND_RESULTS.md) document the historical comparison.
 
 ## What to run
 
-The three bots live together under `adaptive/`. They use a single set of public data feeds. Each keeps its own positions, attempts and simulated cash. No wallet, signing keys, funded account or original bot launcher is involved.
+From `queen-of-heaven/`, use `./run_bots.sh` to start the competition. The primary models are Relay, BlendV2 and BlendV3. The lab runs BlendTrend and BlendPullback. Each group shares public feeds and keeps a separate paper balance per model.
 
-From the existing repository run these commands to check the feeds and then start the simulations.
-
-```bash
-cd /root/aries/queen-of-heaven
-../.venv/bin/python -m adaptive.paper --probe
-../.venv/bin/python -m adaptive.paper
-```
-
-For a standalone installation, extract the archive and open its top-level folder. Use Python 3.11 or later with a virtual environment. The tested host used Python 3.14.4.
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r adaptive/requirements.txt
-.venv/bin/python -m pytest -q tests/test_adaptive.py
-.venv/bin/python -m adaptive.paper --probe
-.venv/bin/python -m adaptive.paper
-```
-
-* Pass `--bot Blend`, `--bot Surge` or `--bot Relay` to select one. The default runs all three. Use one process per ledger. The public endpoints need internet access and an accurate system clock.
+* For a standalone check, use `python -m adaptive.paper --probe`. The default primary selection can be narrowed with `--bot Relay`, `--bot BlendV2` or `--bot BlendV3`. Use one process per ledger.
 * The runner warms up for at least 15 minutes. A gap can extend the wait. It prints a status record each minute. Use `--seconds 7200` for a bounded two-hour session or Ctrl+C to stop.
 * From the same folder and Python environment use `python -m adaptive.paper --status` for balances, attempts, fills, settlements, signal accuracy, win rate, net profit, return on settled spend and maximum drawdown. The SQLite file defaults to `reports_adaptive/paper.db`. Use `--db path/to/session.db` for a separate experiment, including when checking its status.
 * One simulated account starts at 20 USDC per bot. Five shares at a 95¢ cap plus modeled fees can cost up to 4.77 USDC, about 24% of initial paper cash. This is a fixed test size for comparison. No leverage, averaging down, retries or compounding. The runner reserves funds for each pending or unresolved position.
 * The read-only runner uses fresh [order books](https://docs.polymarket.com/api-reference/market-data/get-order-book), rejects incompatible market rules, and rechecks the price after at least 500 ms. The two books must be within 100 ms of each other and at most 250 ms old at receipt. A missing quote, check later than 1.5 seconds, price above limit or fewer than five offered shares at the best price cancels the entry. A qualifying simulation pays the worse of the initial and rechecked prices, plus fees. The forward checks are stricter than the archives allow.
 * Only a closed market with a definitive 1/0 outcome from Polymarket settles a trade. A failed data request leaves the result pending. The next run resumes checking the same ledger. Failed entries still receive an accuracy score once resolved and earn zero profit. A market under dispute or with a nonbinary payout may remain unresolved.
 
-## What the bots measure
+## Historical research from December 23, 2026
+
+The original simulations below include retired models. The final complete five-minute market in the study starts at 13:55 UTC on December 19.
 
 The [contract's resolution source](https://polymarket.com/event/btc-updown-5m-1790148000?outcomeIndex=0) is a 60-second Chainlink BTC/USD time-weighted average price, or TWAP. A rapid move near expiry affects only part of that average. We estimate the change from the opening average separately with Binance BTC/USDT trades and Coinbase BTC/USD bid and ask midpoints. This reduces sensitivity to a fixed price difference between exchanges. Both are proxies for the oracle.
 
@@ -65,7 +45,7 @@ The local archive contains 925 compressed feed files. Inputs use local receipt t
 
 Many combinations were tried during development. The original bots' paper results were already known. The candidate rules and weights were frozen before evaluating their Dec 10–19 performance. This is still retrospective and covers fewer than ten full days. The more reliable early-period split and public price checks below were added after seeing problems with the replay. The shared Dec 14 01:00–Dec 19 14:00 comparison overlaps the test period.
 
-The ten benchmarks use their named YAML profiles, including `config_5m_v5.yaml` for V5, with a common clock, one attempt, limits, setup filters and five shares. The older 15M keeps its own duration. Reconstructed baselines are approximate because the deployed processes differ in timing, data checks, retries, sizing and active dates. The original fills are shown separately in `comparison.csv`, both at recorded sizes and normalized to five shares with the recorded costs.
+The ten benchmarks use YAML settings from the active profiles and `historical/baselines.yaml`, including `config_5m_v5.yaml` for V5, with a common clock, one attempt, limits, setup filters and five shares. The older 15M keeps its own duration. Reconstructed baselines are approximate because the deployed processes differ in timing, data checks, retries, sizing and active dates. The original fills are shown separately in `comparison.csv`, both at recorded sizes and normalized to five shares with the recorded costs.
 
 The base replay samples every 250 ms, waits 500 ms and charges the more expensive of the signal and arrival asks if within limit. A wrong five-share trade loses the spend. A correct one pays 5 USDC before deducting the spend. Fees per share are `rate × price × (1 − price)`. The primary rate of 0.07 matches the conservative test assumption used for the old strategies. [Polymarket lists 0.05 for these BTC markets](https://docs.polymarket.com/trading/fees). The `fee05` case rescores unchanged orders at that rate. There are also one-second, 1.5-second and one-second plus 1¢ adverse price cases. No rebates, partial fills or order queue model were assumed.
 

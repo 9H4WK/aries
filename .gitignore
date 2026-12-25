@@ -23,17 +23,10 @@ reports_*/
 *.report
 
 # Research data/caches - refetched with research/fetch_*.py
-research/data/
-research/cache/
-research/*.npz
-research/*.parquet
-research/*.csv
-research/*.gz
-
-# Local tooling
-.claude/
-.vscode/
-.idea/
+**/research/cache/
+**/research/*.parquet
+**/research/*.csv
+**/research/*.gz
 **/research/data*/
 **/research/fwd/
 **/research/binance_zips/
@@ -42,3 +35,14 @@ queen-of-heaven/rec/
 *.npz
 *.zip
 queen-of-heaven/config_live_armed.yaml
+
+# Local tooling
+.claude/
+.vscode/
+.idea/
+.ruff_cache/
+
+# Independent projects
+/cash-week/
+/online-week/
+/seven-days/

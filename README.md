@@ -1,6 +1,6 @@
 # Aries
 
-Two independent Polymarket BTC 5-minute trading bots in one repository. Each
+Two independent Polymarket BTC trading projects in one repository. Each
 folder is a complete, self-contained project with its own code, config, tests,
 database, logs and reports.
 
@@ -40,7 +40,8 @@ git clone https://github.com/9H4WK/aries.git && cd aries
 bash setup_server.sh              # add --research for numpy/scipy
 cd queen-of-heaven
 ../.venv/bin/python -m pytest -q
-tmux new -s v1 '../.venv/bin/python main.py config_5m_v1.yaml'
+./run_bots.sh             # Start or resume the nine paper accounts and recorder
+./run_bots.sh standings   # Show results across the three groups
 ```
 
 `main.py` takes an optional config path (default `config.yaml`). Credentials are

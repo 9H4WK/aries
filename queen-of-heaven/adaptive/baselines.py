@@ -17,6 +17,8 @@ OLD = ("V5", "V4", "V1", "V5H", "S4X", "V4Q", "L18R", "S4T", "ENSX", "15M")
 
 @lru_cache(maxsize=None)
 def profile(name):
+    if name in OLD and name not in ("V5", "V4", "V1", "15M"):
+        return yaml.safe_load((ROOT / "adaptive/historical/baselines.yaml").read_text())[name]
     config = "config_15m.yaml" if name == "15M" else f"config_5m_{name.lower()}.yaml"
     return yaml.safe_load((ROOT / config).read_text())
 

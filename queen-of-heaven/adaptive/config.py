@@ -6,8 +6,12 @@ from pathlib import Path
 
 import yaml
 
-from . import FILES, ROOT
+from . import FILES as ACTIVE_FILES, LAB_FILES as ACTIVE_LAB_FILES, ROOT
 
+# Offline replays still use the original profiles. Launchers use only the roster.
+FILES = {**ACTIVE_FILES, "Surge": "adaptive/historical/config_5m_surge.yaml",
+         "Blend": "adaptive/historical/config_5m_blend.yaml"}
+LAB_FILES = {**ACTIVE_LAB_FILES, "BlendDepth": "adaptive/historical/config_5m_blend_depth.yaml"}
 HORIZONS = {.5: "half", 2: "two", 5: "five", 10: "ten"}
 
 
@@ -76,6 +80,22 @@ class FastEntry:
 
 
 @dataclass(frozen=True)
+class Trend:
+    rsi_distance: float
+
+
+@dataclass(frozen=True)
+class Pullback:
+    fib_low: float
+    fib_high: float
+
+
+@dataclass(frozen=True)
+class Depth:
+    min_pressure: float
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     balance_usdc: float
@@ -88,6 +108,7 @@ class Profile:
     calibrate_probability: bool = False
     marginal_veto: Veto | None = None
     fast_entry: FastEntry | None = None
+    lab: Trend | Pullback | Depth | None = None
 
 
 class _Loader(yaml.SafeLoader):
@@ -124,6 +145,8 @@ def _section(data, key, cls):
 
 def _parse(data, name):
     extra = {}
+    if name in LAB_FILES:
+        extra["lab"] = {"BlendTrend": Trend, "BlendPullback": Pullback, "BlendDepth": Depth}[name]
     if name in ("BlendV2", "BlendV3"):
         extra.update(high_confidence_entry=Entry, calibrate_probability=bool)
     if name == "BlendV3":
@@ -173,6 +196,12 @@ def _parse(data, name):
             raise ValueError(f"impulse_seconds must be one of {tuple(HORIZONS)}")
     if cfg.marginal_veto and max(cfg.marginal_veto.confidence_below, cfg.marginal_veto.edge_below) > 1:
         raise ValueError("marginal_veto probability and edge must be at most 1")
+    if isinstance(cfg.lab, Trend) and cfg.lab.rsi_distance > 50:
+        raise ValueError("Invalid RSI distance")
+    if isinstance(cfg.lab, Pullback) and not 0 < cfg.lab.fib_low < cfg.lab.fib_high < 1:
+        raise ValueError("Invalid retracement interval")
+    if isinstance(cfg.lab, Depth) and not 0 < cfg.lab.min_pressure <= 1:
+        raise ValueError("Invalid order book pressure")
     return cfg
 
 
@@ -185,6 +214,8 @@ def read_profile(path: Path, name: str) -> Profile:
 
 @lru_cache(maxsize=None)
 def profile(name: str) -> Profile:
+    if name in LAB_FILES:
+        return read_profile(ROOT / LAB_FILES[name], name)
     if name not in FILES:
         raise ValueError(f"Unknown adaptive bot {name}")
     return read_profile(ROOT / FILES[name], name)

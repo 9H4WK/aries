@@ -1,0 +1,134 @@
+# Signal parameters for historical replay only.
+V4Q:
+  bot:
+    interval_seconds: 300
+  paper:
+    limit_tolerance: 0.03
+  queen_of_heaven:
+    twap_vol_window_seconds: 900
+    twap_vol_multiplier: 0.85
+    twap_flip_rate: 0.01
+    twap_momentum:
+    - 0.246
+    - 0.088
+    - 0.036
+    min_pm_ask: 0.6
+    max_pm_ask: 0.85
+    min_model_probability: 0.9
+    min_edge_after_fee: 0.06
+    limit_edge_floor: 0.03
+    min_seconds_since_open: 240
+    max_seconds_since_open: 280
+    pre_window_setup_gap_seconds: 10
+S4X:
+  bot:
+    interval_seconds: 300
+  paper:
+    limit_tolerance: 0.03
+  queen_of_heaven:
+    twap_vol_window_seconds: 900
+    twap_vol_multiplier: 0.75
+    twap_flip_rate: 0.01
+    twap_momentum:
+    - 0.246
+    - 0.088
+    - 0.036
+    min_pm_ask: 0.45
+    max_pm_ask: 0.85
+    min_model_probability: 0.93
+    min_edge_after_fee: 0.04
+    limit_edge_floor: 0.05
+    min_seconds_since_open: 240
+    max_seconds_since_open: 290
+    pre_window_setup_gap_seconds: 10
+ENSX:
+  bot:
+    interval_seconds: 300
+  paper:
+    limit_tolerance: 0.03
+  queen_of_heaven:
+    twap_vol_window_seconds: 900
+    twap_vol_multiplier: 0.85
+    twap_flip_rate: 0.01
+    twap_momentum:
+    - 0.246
+    - 0.088
+    - 0.036
+    twap_ensemble:
+    - vol_window_seconds: 900
+      vol_horizon_seconds: 30
+      vol_multiplier: 0.85
+    - vol_window_seconds: 900
+      vol_horizon_seconds: 1
+      vol_multiplier: 1.075
+    min_pm_ask: 0.6
+    max_pm_ask: 0.8
+    min_model_probability: 0.9
+    min_edge_after_fee: 0.06
+    limit_edge_floor: 0.05
+    min_seconds_since_open: 240
+    max_seconds_since_open: 275
+    pre_window_setup_gap_seconds: 10
+L18R:
+  bot:
+    interval_seconds: 300
+  paper:
+    limit_tolerance: 0.03
+  queen_of_heaven:
+    twap_vol_window_seconds: 1800
+    twap_vol_multiplier: 1.25
+    twap_flip_rate: 0.01
+    twap_momentum:
+    - 0.246
+    - 0.088
+    - 0.036
+    min_pm_ask: 0.6
+    max_pm_ask: 0.9
+    min_model_probability: 0.9
+    min_edge_after_fee: 0.02
+    limit_edge_floor: 0.03
+    min_seconds_since_open: 240
+    max_seconds_since_open: 290
+    pre_window_setup_gap_seconds: 10
+S4T:
+  bot:
+    interval_seconds: 300
+  paper:
+    limit_tolerance: 0.03
+  queen_of_heaven:
+    twap_vol_window_seconds: 900
+    twap_vol_multiplier: 0.75
+    twap_flip_rate: 0.01
+    twap_momentum:
+    - 0.246
+    - 0.088
+    - 0.036
+    min_pm_ask: 0.6
+    max_pm_ask: 0.8
+    min_model_probability: 0.93
+    min_edge_after_fee: 0.02
+    limit_edge_floor: 0.05
+    min_seconds_since_open: 240
+    max_seconds_since_open: 280
+    pre_window_setup_gap_seconds: 10
+V5H:
+  bot:
+    interval_seconds: 300
+  paper:
+    limit_tolerance: 0.03
+  queen_of_heaven:
+    twap_vol_window_seconds: 900
+    twap_vol_multiplier: 1.075
+    twap_flip_rate: 0.01
+    twap_momentum:
+    - 0.246
+    - 0.088
+    - 0.036
+    min_pm_ask: 0.75
+    max_pm_ask: 0.93
+    min_model_probability: 0.95
+    min_edge_after_fee: 0.02
+    limit_edge_floor: 0.01
+    min_seconds_since_open: 240
+    max_seconds_since_open: 280
+    pre_window_setup_gap_seconds: 10

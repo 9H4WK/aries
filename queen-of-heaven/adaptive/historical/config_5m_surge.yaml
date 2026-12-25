@@ -1,5 +1,4 @@
-# BTC five-minute model. Direct launch always runs paper. Restart after editing.
-# Check offline with python -m adaptive.paper --bot Surge --check-config
+# Historical paper profile for offline replay only.
 mode: paper
 bot:
   name: Surge

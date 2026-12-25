@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Add surge, relay, blend, blend_v2 or blend_v3 after check, preflight, monitor or arm.
+# Add relay, blend_v2 or blend_v3 after check, preflight, monitor or arm.
 # Example   ./run_live.sh arm blend_v3     Without a model, use the existing live strategy.
 #
 #   ./run_live.sh arm         GO LIVE. Asks for any missing key (saved in .env), runs the read-only preflight,

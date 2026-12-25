@@ -71,7 +71,7 @@ def test_trio_and_single_have_the_same_new_decision(direction):
 
 def test_all_models_use_separate_accounts(tmp_path, monkeypatch):
     monkeypatch.setattr(paper, "ROOT", tmp_path)
-    monkeypatch.setattr(sys, "argv", ["adaptive.paper", "--compare-all-blends"])
+    monkeypatch.setattr(sys, "argv", ["adaptive.paper", "--bot", "BlendV2", "BlendV3"])
     actual = []
 
     async def record(args):
@@ -79,7 +79,7 @@ def test_all_models_use_separate_accounts(tmp_path, monkeypatch):
 
     monkeypatch.setattr(paper, "run", record)
     paper.main()
-    assert actual == [("blend_trio.db", TRIO)]
+    assert actual == [("paper.db", TRIO[1:])]
     ledger = Ledger(":memory:")
     assert ledger.attempt(V3, W, "UP", T, .98, .87, .92)
     assert not ledger.attempt(V3, W, "UP", T, .98, .87, .92)

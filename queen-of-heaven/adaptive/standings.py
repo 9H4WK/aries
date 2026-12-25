@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import csv
-import json
 import sqlite3
 import tempfile
 from contextlib import closing
@@ -11,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from . import FILES, ROOT, ROUND
+from . import COMPETITION, ROOT
 
 
 def outcomes(db, first_window, model=None):
@@ -48,12 +47,17 @@ def score(name, initial, results):
 
 def standings(info, root=ROOT):
     rows = []
-    for name, file in info["models"].items():
+    primary, lab = info["adaptive"], info["blend_lab"]
+    models = info["legacy"] | primary | lab
+    if len(models) != len(info["legacy"]) + len(primary) + len(lab):
+        raise ValueError("Duplicate competition account")
+    for name, file in models.items():
         cfg = yaml.safe_load((root / file).read_text())
         if cfg["mode"] != "paper":
             raise ValueError(f"{name} must be a paper profile")
-        if name in FILES:
-            results = outcomes(root / "reports_adaptive/paper.db", info["first_window"], name)
+        if name in primary or name in lab:
+            db = "blend_lab/paper.db" if name in lab else "paper.db"
+            results = outcomes(root / "reports_adaptive" / db, info["first_window"], name)
         else:
             results = outcomes(root / cfg["database"]["path"], info["first_window"])
         rows.append(score(name, info["starting_balance"], results))
@@ -61,10 +65,11 @@ def standings(info, root=ROOT):
 
 
 def main():
-    if not ROUND.exists():
-        raise SystemExit("No paper competition is configured in this installation.")
-    info = json.loads(ROUND.read_text())
-    rows = standings(info)
+    info = COMPETITION
+    try:
+        rows = standings(info)
+    except sqlite3.OperationalError as exc:
+        raise SystemExit(f"Cannot read the paper ledgers ({exc}). Check ./run_bots.sh and the database paths.") from exc
     now = datetime.now(timezone.utc)
     first = datetime.fromtimestamp(info["first_window"], timezone.utc)
     print(f"Paper standings at {now:%Y-%m-%d %H:%M:%S} UTC   |   First window {first:%Y-%m-%d %H:%M} UTC")
@@ -75,7 +80,8 @@ def main():
               f" {r['return_pct']:+7.2f}% {r['settled']:8} {r['wins']:6} {r['losses']:7}"
               f" {win:>8} {r['open_markets']:5} {r['max_drawdown_usdc']:8.2f}")
     print("USDC balances include settled P&L only. Each filled market counts once.")
-    dest = ROUND.with_name("standings.csv")
+    dest = ROOT / "reports_adaptive/standings.csv"
+    dest.parent.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=dest.parent, delete=False, newline="") as out:
         writer = csv.DictWriter(out, fieldnames=["as_of_utc", "first_window_utc", *rows[0]])
         writer.writeheader()

@@ -1,0 +1,20 @@
+{
+  "reset_utc": "2026-12-23T12:30:35+00:00",
+  "first_window": 1798029900,
+  "starting_balance": 20.0,
+  "legacy": {
+    "V5": "config.yaml",
+    "V1": "config_5m_v1.yaml",
+    "V4": "config_5m_v4.yaml",
+    "15M": "config_15m.yaml"
+  },
+  "adaptive": {
+    "Relay": "config_5m_relay.yaml",
+    "BlendV2": "config_5m_blend_v2.yaml",
+    "BlendV3": "config_5m_blend_v3.yaml"
+  },
+  "blend_lab": {
+    "BlendTrend": "config_5m_blend_trend.yaml",
+    "BlendPullback": "config_5m_blend_pullback.yaml"
+  }
+}

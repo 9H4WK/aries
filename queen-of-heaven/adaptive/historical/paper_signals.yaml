@@ -1,0 +1,3 @@
+Surge: {min_weaker_venue_z: 1.25, max_rise: 0.10}
+Blend: {min_weaker_venue_z: 1.25, max_rise: 0.10}
+BlendDepth: {min_weaker_venue_z: 1, max_rise: 0.10, structural_weight: 0, min_confidence: 0.60}

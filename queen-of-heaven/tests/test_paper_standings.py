@@ -49,3 +49,44 @@ def test_shared_open_only_defers_paper_entries(interval):
     assert AriesBot._first_trade_window_start(bot,3601) == 3600 + interval
     bot.mode = "live"
     assert AriesBot._first_trade_window_start(bot,1) == interval
+
+
+def test_roster_counts_only_active_accounts_in_their_own_ledgers(tmp_path):
+    from shutil import copyfile
+    from adaptive import COMPETITION, ROOT
+    from adaptive.standings import standings
+    import yaml
+
+    info = COMPETITION
+    assert set(info["legacy"]) == {"V1", "V4", "V5", "15M"}
+    assert set(info["adaptive"]) == {"Relay", "BlendV2", "BlendV3"}
+    assert set(info["blend_lab"]) == {"BlendPullback", "BlendTrend"}
+    for group in ("legacy", "adaptive", "blend_lab"):
+        for filename in info[group].values():
+            copyfile(ROOT / filename, tmp_path / filename)
+            if group == "legacy":
+                path = yaml.safe_load((tmp_path / filename).read_text())["database"]["path"]
+                db = sqlite3.connect(tmp_path / path)
+                db.executescript("""
+                    CREATE TABLE paper_fills (market_id,window_start);
+                    CREATE TABLE window_pnl (market_id,window_start,realized_pnl);
+                """)
+                db.close()
+    for path, entries in [
+        ("paper.db", [("BlendV3", 3), ("Surge", 10), ("Blend", 20)]),
+        ("blend_lab/paper.db", [("BlendTrend", -1), ("BlendV3", -5), ("BlendDepth", -10)]),
+    ]:
+        dest = tmp_path / "reports_adaptive" / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(dest)
+        db.execute("CREATE TABLE attempts (bot,window,status,pnl)")
+        db.executemany("INSERT INTO attempts VALUES (?,?,'closed',?)",
+                       [(name, info["first_window"], net) for name, net in entries])
+        db.commit()
+        db.close()
+
+    rows = standings(info, tmp_path)
+    assert len(rows) == 9
+    assert rows[0]["model"] == "BlendV3" and rows[0]["settled_balance_usdc"] == 23
+    assert rows[-1]["model"] == "BlendTrend" and rows[-1]["settled_balance_usdc"] == 19
+    assert sum(r["settled"] for r in rows) == 2

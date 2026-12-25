@@ -1,0 +1,27 @@
+# Paper-only challenger. Start both with ./run_bots.sh blend_lab
+mode: paper
+bot: {name: BlendPullback, interval_seconds: 300}
+account: {balance_usdc: 20.0}
+paper: {shares_per_trade: 5, execution_delay_ms: 500, fill_timeout_ms: 1500}
+# Schema compatibility only. The live launcher does not accept lab names.
+live: {shares_per_trade: 5, max_window_notional_usdc: 5.0}
+execution:
+  taker_fee_rate: 0.07
+  max_price: 0.92
+  limit_tolerance: 0.01
+  limit_edge_floor: 0.01
+signal:
+  min_seconds_since_open: 150
+  max_seconds_since_open: 290
+  min_ask: 0.35
+  max_spread: 0.05
+  structural_weight: 0.7
+entry:
+  min_confidence: 0.54
+  min_edge: 0.02
+  max_ask: 0.70
+  impulse_seconds: 2     # Legacy schema only
+  min_impulse: 0.0      # Variant uses the confirmation below
+lab:
+  fib_low: 0.236
+  fib_high: 0.786

@@ -1,22 +1,22 @@
-# Running the five BTC bots
+# Adaptive and experimental BTC bots
 
 On the configured server, run commands from `/root/aries/queen-of-heaven`. Each start command creates a background tmux session. Allow at least 15 minutes of fresh Binance and Coinbase history before the first eligible decision.
 
 | Model | Name in commands | Editable file |
 | --- | --- | --- |
-| Blend | `blend` | `config_5m_blend.yaml` |
 | BlendV2 | `blend_v2` | `config_5m_blend_v2.yaml` |
 | BlendV3 | `blend_v3` | `config_5m_blend_v3.yaml` |
-| Surge | `surge` | `config_5m_surge.yaml` |
 | Relay | `relay` | `config_5m_relay.yaml` |
+| BlendTrend | `blend_lab` (paper only) | `config_5m_blend_trend.yaml` |
+| BlendPullback | `blend_lab` (paper only) | `config_5m_blend_pullback.yaml` |
 
 ## Paper
 
-Start one model with `./run_bots.sh blend_v3`. Check it with `./run_bots.sh blend_v3 status` and stop it with `./run_bots.sh blend_v3 stop`. Repeat with another model name to run multiple paper profiles. The existing no-argument watchdog keeps its original roster.
+Run `./run_bots.sh` to start the [nine-bot competition](../competition.json). The watchdog starts missing sessions. All five profiles above use [paper signal settings](../config_5m_paper_signals.yaml). The [revised rules](PAPER_SIGNALS.md) apply to paper trading only.
 
-To run the five new bots on a shared feed, use `./run_bots.sh adaptive`. Use `./run_bots.sh adaptive status` to see their totals and `./run_bots.sh adaptive stop` to stop the group. On the configured competition server, `./run_bots.sh standings` compares all 15 models and updates `reports_adaptive/standings.csv`.
+Use `./run_bots.sh adaptive status` for the primary group or `./run_bots.sh blend_lab status` for the two experimental profiles. Replace `status` with `stop`, `check` or `start` to manage a group. A scheduled watchdog can restart stopped sessions. Run `./run_bots.sh standings` for the full competition.
 
-Each model has its own 20 USDC paper account in `reports_adaptive/paper.db`. The paper process uses only public data. It simulates a delayed fill using the available ask size and waits for the market result. Direct invocation with `python main.py config_5m_blend_v3.yaml` also runs paper. The existing `python -m adaptive.paper --compare-all-blends` still uses a separate comparison database.
+Each primary account starts with 20 USDC in `reports_adaptive/paper.db`. The lab uses `reports_adaptive/blend_lab/paper.db`. Start an individual primary model with `./run_bots.sh blend_v3` only when its group is stopped. Stop the individual session before starting the group.
 
 ## Live
 
@@ -47,7 +47,7 @@ Edit only its YAML, then stop and restart that worker. The program validates eac
 - `execution` contains the common fee assumption and price limits. The paper delay is never applied to a real order.
 - `signal` sets the time window, spread, price floor and forecast mix. A structural weight of 1 uses the structural forecast, 0 uses the fitted score, and 0.5 averages them.
 - `entry` and `high_confidence_entry` set raw probability, edge, maximum ask and momentum. BlendV3 adds `marginal_veto` and `fast_entry`. V2 and V3 are self-contained. Their calibration switch affects reported probabilities only.
-- Trained weights remain in `adaptive/weights.json` and `adaptive/blend_v2_weights.json`. Changes to these shared model files can affect multiple bots.
+- Trained weights remain in `adaptive/weights.json`, `adaptive/blend_v2_weights.json` and `adaptive/phase_weights.json`. Changes to these shared model files can affect multiple bots.
 
 ## Offline verification and new installations
 
@@ -59,6 +59,6 @@ python3 -m venv .venv
 chmod +x run_bots.sh run_live.sh
 ```
 
-Check all five profiles with `python -m adaptive.paper --check-config` in the installed environment. Run `python -m pytest -q tests` for offline tests. `python -m adaptive.blend_check` verifies the original Blend scorecards with the shipped defaults. The compact inputs only cover the original Blend rules. They cannot establish performance under relaxed filters or a new clock.
+Check the profiles with `./run_bots.sh adaptive check` and `./run_bots.sh blend_lab check`. Run `python -m pytest -q tests` for offline tests. With the local replay data present, `python -m adaptive.blend_check` verifies the original Blend scorecards with the shipped defaults. The compact inputs only cover the original Blend rules. They cannot establish performance under relaxed filters or a new clock.
 
 For experiments using the full recorder workspace, rebuild grids with `python -m adaptive.prepare` after widening the window or changing the delay. Run `python -m adaptive.blend_replay --out reports_adaptive/experiment` for the trio or `python -m adaptive.replay --out reports_adaptive/experiment` for the original three and legacy comparison. Keep the archived results separate. No historical test guarantees live performance.

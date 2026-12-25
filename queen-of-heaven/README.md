@@ -4,13 +4,30 @@ Aries is a BTC 5-minute Polymarket strategy bot focused on BTC `UP` / `DOWN` win
 
 ## Paper competition
 
-Run `./run_bots.sh standings` to see the rankings in the terminal and refresh `reports_adaptive/standings.csv`. The round that started on 23 December 2026 has 15 separate accounts at 20 USDC each. It counts markets opening from 12:45 UTC. Only settled trades affect returns. Multiple fills in a market count once. Open markets are shown separately.
+Run `./run_bots.sh` to start or resume all nine paper accounts and the recorder. Running the command again leaves existing sessions alone. No wallet access is needed. Use `./run_bots.sh standings` to display the rankings and refresh the local `reports_adaptive/standings.csv`.
 
-Use `./run_bots.sh adaptive status` for the shared session with all five new bots. If the server restarts, `./run_bots.sh` starts the original roster and recorder, and `./run_bots.sh adaptive` resumes the five new bots together. Restarting keeps existing results. The roster and start time are in `reports_adaptive/competition.json`. Earlier paper runs are archived in `reports_archive/20261223-before-reset/`.
+| Group | Active accounts | Where results are stored |
+| --- | --- | --- |
+| Legacy | V5, V1, V4, 15M | Individual SQLite databases specified in each YAML |
+| Adaptive | Relay, BlendV2, BlendV3 | `reports_adaptive/paper.db` |
+| Blend lab | BlendTrend, BlendPullback | `reports_adaptive/blend_lab/paper.db` |
+
+The [competition roster](competition.json) preserves the 20 USDC starting balances and the December 23, 2026 12:45 UTC first window. The [lab](adaptive/BLEND_LAB.md) joined on December 27. The December 28 retirement kept historical results and the primary BlendV3 account. Standings count each filled market once, show open markets separately and use only settled trades for returns.
+
+The [revised paper signals](adaptive/PAPER_SIGNALS.md) apply to the adaptive and lab groups. Each needs at least 15 minutes of fresh feeds after a restart. Check them with `./run_bots.sh adaptive status` and `./run_bots.sh blend_lab status`. Historical replay parameters live in `adaptive/historical/`. Databases, market recordings, logs, research datasets and generated reports stay local.
+
+### Shared Binance prices for paper trading
+
+The paper launcher automatically starts the `aries_btc_hub` tmux session. It reads the same BTCUSDT aggregate trades over two Binance WebSockets, accepts the first valid copy by aggregate trade ID and sends it to the bots and recorder over a private Unix socket. A higher ID advances the feed immediately. Missing IDs are counted, and late arrivals are discarded. The feed does not reconstruct missing trades.
+
+Run `tmux capture-pane -pt aries_btc_hub: -S -60` to see the last status lines. With both adaptive groups running, expect 7 clients (four legacy processes, two paper groups and one recorder). Every 30 seconds the hub reports cumulative first arrivals by source, duplicates or late messages and any skipped IDs. A growing duplicate count is expected. Check both upstream connections if skipped IDs grow or a route repeatedly reconnects.
+
+Each session temporarily uses a direct Binance connection if the socket disconnects or stops delivering fresh trades. The launcher supervises the hub process. The live launcher and standalone Python commands retain direct connections.
+
 
 ## Adaptive five-minute bots
 
-[See the five YAML files and launch commands](adaptive/SETTINGS.md). Run `./run_bots.sh blend_v3` for paper or `./run_live.sh check blend_v3` for an offline settings check. The real-money launcher requires interactive confirmation.
+[See the profile settings and launch commands](adaptive/SETTINGS.md). Run `./run_bots.sh blend_v3` for paper or `./run_live.sh check blend_v3` for an offline settings check. The real-money launcher requires interactive confirmation.
 
 ## Phase 1 vs Phase 2
 
@@ -41,7 +58,7 @@ are separate, explicit modes.
 python main.py
 ```
 
-No command-line arguments are used. All settings come from `config.yaml`.
+This runs the single V5 profile. Pass a different config path to select another standalone profile.
 
 For a concise map of the important Python functions, variables, calculations,
 and settings, read [`docs/strategy_code_guide.md`](docs/strategy_code_guide.md).

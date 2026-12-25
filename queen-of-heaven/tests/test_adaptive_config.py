@@ -24,7 +24,8 @@ def edit(tmp_path, monkeypatch):
 
     def write(name, **changes):
         path = tmp_path / config.FILES[name]
-        data = yaml.safe_load((root / path.name).read_text())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = yaml.safe_load((root / config.FILES[name]).read_text())
         for field, value in changes.items():
             obj = data
             *steps, key = field.split("__")
@@ -60,19 +61,19 @@ def test_upgrade_routes_and_reporting_are_independent(edit):
 
 
 @pytest.mark.parametrize("key,value", [
-    ("mode","live"), ("account__balance_usdc",float("nan")), ("bot__name","Relay"),
+    ("mode","live"), ("account__balance_usdc",float("nan")), ("bot__name","Blend"),
     ("entry__misspelled",.8), ("paper__shares_per_trade",True), ("paper__execution_delay_ms",1500),
     ("entry__max_ask",.96), ("entry__impulse_seconds",3), ("execution__max_price",1),
     ("signal__min_seconds_since_open",291), ("live__shares_per_trade",0),
     ("live__allow_real_orders",True), ("execution__taker_fee_rate",float("inf")),
 ])
 def test_bad_profiles_fail_before_database_or_network(edit, key, value, tmp_path, capsys):
-    edit("Blend", **{key:value})
+    edit("Relay", **{key:value})
     db = tmp_path / "run.db"
     with pytest.raises(SystemExit) as exc:
-        paper.main(["--bot", "Blend", "--db", str(db)])
+        paper.main(["--bot", "Relay", "--db", str(db)])
     assert exc.value.code == 2 and not db.exists()
-    assert "config_5m_blend.yaml" in capsys.readouterr().err
+    assert "config_5m_relay.yaml" in capsys.readouterr().err
 
 
 def test_duplicate_key_and_selected_only(edit, tmp_path):

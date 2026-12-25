@@ -246,3 +246,12 @@ def test_preflight_validates_public_checks_before_account(tmp_path, monkeypatch,
     assert result.value.code == int(failure is not None)
     assert connect.await_count == int(failure is None)
     assert not client.placed and not client.redeemed and not client.canceled
+
+
+@pytest.mark.parametrize("name", ["Surge", "Blend", "BlendDepth", "BlendTrend", "BlendPullback"])
+def test_retired_and_lab_models_cannot_be_armed(name, monkeypatch):
+    with pytest.raises(ValueError):
+        resolve(name)
+    monkeypatch.setitem(FILES, name, "paper-only.yaml")
+    with pytest.raises(ValueError, match="paper-only"):
+        validate({"adaptive_profile": {"name": name}})

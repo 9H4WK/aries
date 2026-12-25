@@ -1,0 +1,9 @@
+# Five active paper profiles. Live trading uses separate settings.
+# Both TWAP estimates must clear min_weaker_venue_z in the chosen direction.
+# Skip if the chosen side rose this much or more vs either 1 or 4 seconds ago.
+# Lab weights replace the old mixture. The confidence floor can only tighten.
+Relay: {min_weaker_venue_z: 1.25, max_rise: 0.10}
+BlendV2: {min_weaker_venue_z: 1.25, max_rise: 0.10}
+BlendV3: {min_weaker_venue_z: 0.75, max_rise: 0.10}
+BlendTrend: {min_weaker_venue_z: 0, max_rise: 0.10, structural_weight: 0.50, min_confidence: 0.80}
+BlendPullback: {min_weaker_venue_z: 0.25, max_rise: 0.10, structural_weight: 0.50, min_confidence: 0.70}

@@ -823,7 +823,7 @@ def test_locked_live_buy_triggers_separately_armed_redeem(tmp_path):
 
 
 def test_live_queen_entry_gates_use_seen_ask_not_the_limit(tmp_path):
-    """The deployed live config: 5 shares, seen ask 0.88, model limit 0.93 (above max_pm_ask 0.90)."""
+    """The deployed live config (S4X): 5 shares, seen ask 0.82, model limit 0.93 (above max_pm_ask 0.85)."""
     from aries.config import load_config
     from aries.queen_of_heaven import ENTRY_REASON
 
@@ -849,7 +849,7 @@ def test_live_queen_entry_gates_use_seen_ask_not_the_limit(tmp_path):
 
     rejected = asyncio.run(executor.place_order(**kwargs))  # no seen price: gated at the 0.93 limit
     assert rejected.status == "REJECTED" and rejected.reason.startswith("queen_")
-    accepted = asyncio.run(executor.place_order(**{**kwargs, "decision_id": "d2", "seen_price": 0.88}))
+    accepted = asyncio.run(executor.place_order(**{**kwargs, "decision_id": "d2", "seen_price": 0.82}))
     assert accepted.status == "MATCHED", accepted.reason
     assert client.placed[-1]["price"] == 0.93 and client.placed[-1]["size"] == 5.0
 

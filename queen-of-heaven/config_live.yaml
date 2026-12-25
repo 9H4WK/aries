@@ -162,18 +162,18 @@ queen_of_heaven:
   twap_lookback_seconds: 60 # Chainlink TWAP length for 5m markets since Aug 14, 2026.
   twap_vol_window_seconds: 900 # Realized-volatility window; best out-of-sample of 120/300/900s.
   twap_vol_horizon_seconds: 30 # V4: sigma from overlapping 30s Binance changes over the 900s window.
-  twap_vol_multiplier: 0.85 # V4 (owner, Nov 10): live mirrors config_5m_v4.yaml. V1 was 1.25, V5 1.075.
+  twap_vol_multiplier: 0.75 # S4X main (owner, Dec 11): live mirrors config_5m_s4x.yaml. V1 was 1.25, V5 1.075.
   twap_flip_rate: 0.01 # Floor for Binance-vs-Chainlink resolution mismatches.
   twap_momentum: [0.246, 0.088, 0.036] # Drift per Binance change over the last 0-2s, 2-5s, 5-10s (OLS on Oct 5-18 prices).
   apply_heuristic_gates: false # MA/distance/persistence gates were not part of the validated model.
-  min_pm_ask: 0.60 # Timing-corrected backtest (prints shifted 3s): 0.60-0.90 was the most stable band.
-  max_pm_ask: 0.90 # Above 0.90 the per-trade edge is under 2c and fragile to slippage.
-  min_model_probability: 0.90 # 0.90 was the floor in nearly every robust timing-corrected config.
+  min_pm_ask: 0.45 # S4X main (owner, Dec 11): 0.60 -> 0.45.
+  max_pm_ask: 0.85 # S4X main (owner, Dec 11): 0.90 -> 0.85.
+  min_model_probability: 0.93 # S4X main (owner, Dec 11): 0.90 -> 0.93.
   min_confidence: 0.79 # Just under the 0.90 probability floor so that floor is the binding gate.
   min_edge: 0.0 # min_edge_after_fee is the binding edge gate.
   min_net_edge: 0.0 # min_edge_after_fee is the binding edge gate.
-  min_edge_after_fee: 0.02 # p_side - ask - taker fee per share.
-  limit_edge_floor: 0.01 # BUY limit rises to the highest cent where p_side - price - fee >= this (never below seen ask + limit_tolerance). Aug 14-Oct 18 prints: V1 +143 vs +116 per $1 at a flat 3c (+100 vs +52 with fills capped at the seen ask).
+  min_edge_after_fee: 0.04 # S4X main (owner, Dec 11): 0.02 -> 0.04.
+  limit_edge_floor: 0.05 # S4X main (owner, Dec 11): 0.01 -> 0.05.
   min_win_profit_fraction: 0.10 # A 0.90 fill still returns 11%.
   max_win_profit_fraction: 0.0 # Disabled: cheap favourites (0.50-0.70) were the most profitable band.
   require_price_on_target_side: true # Used only when apply_heuristic_gates is true.
@@ -184,7 +184,7 @@ queen_of_heaven:
   min_persistence_seconds: 6 # Used only when apply_heuristic_gates is true.
   require_orderbook_alignment: false # Used only when apply_heuristic_gates is true.
   min_orderbook_imbalance: 0.05 # Used only when apply_heuristic_gates is true.
-  min_seconds_since_open: 230 # Entry window 230-290s (230-280 timing-corrected and holdout-validated; 290 with the model limit, Oct 23).
+  min_seconds_since_open: 240 # S4X main (owner, Dec 11): 230 -> 240.
   max_seconds_since_open: 290 # 280 -> 290 Oct 23: better in every Aug 14-Oct 18 period for V1/V4/V5 with the model limit (research/time_band.py).
   pre_window_setup_gap_seconds: 10 # From Oct 23 12:00: skip a setup that already stood before min_seconds_since_open (its run bridges up to 10s without it). Those entries made ~0c on Aug 14-Oct 18 capped; V1 +114.9 vs +107.9 (L=3), +67.4 vs +64.2 (L=4); research/opp_age3.py. Remove the key to turn it off.
   min_seconds_remaining: 9 # Below the 290s entry cap, so it never binds.

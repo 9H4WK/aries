@@ -13,12 +13,13 @@ import aiohttp
 import numpy as np
 import websockets
 
+from aries.binance_feed import BTC_TRADES, consume
 from .archive import FIELDS
 from .model import SHARES, FEE
 
 GAMMA = "https://gamma-api.polymarket.com/markets/slug/btc-updown-5m-"
 BOOKS = "https://clob.polymarket.com/books"
-BN = "wss://stream.binance.com:9443/ws/btcusdt@aggTrade"
+BN = BTC_TRADES
 CB = "wss://ws-feed.exchange.coinbase.com"
 
 
@@ -115,6 +116,7 @@ class History:
         self.feeds = {"bn": deque(maxlen=13000), "cb": deque(maxlen=90000),
                       "pm": deque(maxlen=100)}
         self.dropped = {"bn": 0, "cb": 0}
+        self._arrays = {}
 
     def update(self, tag, msg, now):
         data = self.feeds[tag]
@@ -142,13 +144,39 @@ class History:
                    and now - self.feeds[k][-1][0] <= 3 for k in ("bn", "cb"))
 
     def arrays(self):
-        return {k: np.asarray(v, dtype=float).reshape(-1, FIELDS[k]) for k,v in self.feeds.items()}
+        # Only convert new exchange ticks. Preserve immutable prior snapshots and
+        # rebuild after a clear or when the deque has evicted the cached tail.
+        result = {}
+        for tag, rows in self.feeds.items():
+            previous = self._arrays.get(tag)
+            if tag != "pm" and previous and rows:
+                tail, old = previous
+                added = []
+                for row in reversed(rows):
+                    if row is tail:
+                        break
+                    added.append(row)
+                retained = len(rows) - len(added)
+                if 0 < retained <= len(old):
+                    data = old[-retained:]
+                    if added:
+                        data = np.concatenate((data, np.asarray(added[::-1], dtype=float)))
+                    result[tag] = data
+            if tag not in result:
+                result[tag] = np.asarray(rows, dtype=float).reshape(-1, FIELDS[tag])
+            if rows and tag != "pm":
+                self._arrays[tag] = (rows[-1], result[tag])
+            else:
+                self._arrays.pop(tag, None)
+        return result
 
 
 async def stream(history, tag):
+    if tag == "bn":
+        return await consume(BN, lambda msg, stamp: history.update(tag, msg, stamp))
     while True:
         try:
-            async with websockets.connect(BN if tag == "bn" else CB,
+            async with websockets.connect(CB,
                                           open_timeout=10, close_timeout=1) as socket:
                 if tag == "cb":
                     await socket.send(json.dumps(dict(type="subscribe", product_ids=["BTC-USD"],
@@ -159,3 +187,20 @@ async def stream(history, tag):
         except (OSError, websockets.WebSocketException, KeyError, TypeError, ValueError, AttributeError) as exc:
             print("Reconnecting", tag, str(exc)[:150], flush=True)
             await asyncio.sleep(2)
+
+
+def live_book(stream, ids, w, minimum, after=0):
+    """Require fresh paired depth, including post-delay exchange time for fills."""
+    now = time.time()
+    store = stream.quote_store
+    stamps = tuple(stream.latest.get(t, 0) for t in ids)
+    if (min(stamps) < after or max(stamps) - min(stamps) > .1
+            or any(not -.1 <= now - t <= .25 for t in stamps)):
+        return None
+    bids = tuple(store.best_bid.get(t, 0.) for t in ids)
+    asks = tuple((store.best_ask.get(t, 1.), store.books[t]["SELL"].get(store.best_ask.get(t), 0.))
+                 for t in ids)
+    if any(not (0 <= bid < ask <= 1 and depth > 0 and math.isfinite(depth))
+           for bid, (ask, depth) in zip(bids, asks)):
+        return None
+    return Book(w, now, stamps, bids, asks, minimum)

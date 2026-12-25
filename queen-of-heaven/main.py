@@ -6,6 +6,8 @@ from adaptive import FILES, ROOT, first_paper_window
 
 def main() -> None:
     path = Path(sys.argv[1] if len(sys.argv) > 1 else "config.yaml")
+    if (ROOT / "adaptive/historical") in path.resolve().parents:
+        raise SystemExit("Historical profiles are for offline replay only")
     for name, filename in FILES.items():
         if path.name == filename:
             if path.resolve() != (ROOT / filename).resolve():

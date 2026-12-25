@@ -256,16 +256,31 @@ def test_paper_loop_attempts_once_checks_again_and_ends(monkeypatch, tmp_path):
                     outcomes=["Up", "Down"], clobTokenIds=["1","2"])
 
     async def snapshot(session, ids, w):
+        if T + .5 <= clock.now < T + .6:
+            raise ValueError("temporary missing book")
         return Book(w, clock.now, (clock.now, clock.now), (.64,.35),
                     ((.65, 20.), (.36, 20.)))
 
     monkeypatch.setattr(paper, "time", SimpleNamespace(time=lambda: clock.now))
-    monkeypatch.setattr(paper, "asyncio", SimpleNamespace(sleep=sleep))
+    from adaptive import decision_log
+    monkeypatch.setattr(decision_log, "ROOT", tmp_path)
+    async def offline(self):
+        pass
+    monkeypatch.setattr(paper.PolymarketStream, "start", offline)
+    monkeypatch.setattr(paper, "asyncio", SimpleNamespace(sleep=sleep, wait_for=asyncio.wait_for, create_task=asyncio.create_task,
+                        gather=asyncio.gather, wait=asyncio.wait, FIRST_COMPLETED=asyncio.FIRST_COMPLETED))
     monkeypatch.setattr(paper, "market", market)
     monkeypatch.setattr(paper, "snapshot", snapshot)
     ledger = Ledger(tmp_path / "monitor.db")
     with pytest.raises(Finished):
         asyncio.run(paper.monitor(None, history, ledger, NAMES))
+    import json
+    log = next((tmp_path / "reports_adaptive/decisions").glob("*.jsonl"))
+    events = [json.loads(line)["models"] for line in log.read_text().splitlines()]
+    for name in NAMES:
+        assert any(e.get(name) == "retry_missing_book" for e in events)
+        assert any(e.get(name) == "filled" for e in events)
+        assert any(isinstance(e.get(name), dict) and e[name]["result"] == "pending" for e in events)
     rows = ledger.for_window(W)
     assert {r["bot"] for r in rows} == set(NAMES)
     assert all(r["status"] == "filled" and r["checked"] >= T + .5 for r in rows)
@@ -282,3 +297,17 @@ def test_accuracy_counts_unfilled_signals_and_regimes():
     assert metrics["accuracy_pct"] == 50 and metrics["brier"] == pytest.approx(.34)
     assert [regime({"relative_vol": v}) for v in (.6, .75, 1.49, 1.5)] == [
         "quiet", "normal", "normal", "fast"]
+
+
+def test_incremental_history_preserves_prior_snapshot():
+    h = History()
+    rows = h.feeds["bn"]
+    rows.extend([(1, 1, 42), (2, 2, 43)])
+    before = h.arrays()["bn"]
+    rows.popleft()
+    rows.append((3, 3, 44))
+    assert h.arrays()["bn"].tolist() == [list(row) for row in rows]
+    assert before.tolist() == [[1, 1, 42], [2, 2, 43]]
+    rows.clear()
+    rows.append((4, 4, 45))
+    assert h.arrays()["bn"].tolist() == [[4, 4, 45]]

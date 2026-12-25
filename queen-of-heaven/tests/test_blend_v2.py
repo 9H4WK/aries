@@ -13,7 +13,7 @@ from adaptive.blend_v2 import PAIR, V2, calibrated, candidates, extension, order
 from adaptive.features import snapshots
 from adaptive.feeds import Book, History
 from adaptive.ledger import Ledger
-from adaptive.model import Decision, NAMES, cost
+from adaptive.model import Decision, cost
 from tests.test_adaptive import T, W, arrival, tape
 
 
@@ -127,7 +127,7 @@ def test_ledger_separates_added_trades_and_restarts(tmp_path):
     ledger.db.close()
 
 
-def test_compare_command_isolated_from_original_cli(monkeypatch, tmp_path):
+def test_default_group_and_individual_cli(monkeypatch, tmp_path):
     monkeypatch.setattr(paper, "ROOT", tmp_path)
     calls = []
 
@@ -135,10 +135,10 @@ def test_compare_command_isolated_from_original_cli(monkeypatch, tmp_path):
         calls.append((args.bot, args.db.name))
 
     monkeypatch.setattr(paper, "run", capture)
-    for flags in ([], ["--compare-blend"], ["--bot", V2]):
+    for flags in ([], ["--bot", V2]):
         monkeypatch.setattr(sys, "argv", ["adaptive.paper"] + flags)
         paper.main()
-    assert calls == [(NAMES, "paper.db"), (PAIR, "blend_pair.db"), ((V2,), "paper.db")]
+    assert calls == [(("Relay", V2, "BlendV3"), "paper.db"), ((V2,), "paper.db")]
 
 
 def test_pair_monitor_same_clock_and_book(monkeypatch, tmp_path):
@@ -166,7 +166,13 @@ def test_pair_monitor_same_clock_and_book(monkeypatch, tmp_path):
                     ((.65, 20.), (.36, 20.)))
 
     monkeypatch.setattr(paper, "time", SimpleNamespace(time=lambda: clock.now))
-    monkeypatch.setattr(paper, "asyncio", SimpleNamespace(sleep=sleep))
+    from adaptive import decision_log
+    monkeypatch.setattr(decision_log, "ROOT", tmp_path)
+    async def offline(self):
+        pass
+    monkeypatch.setattr(paper.PolymarketStream, "start", offline)
+    monkeypatch.setattr(paper, "asyncio", SimpleNamespace(sleep=sleep, wait_for=asyncio.wait_for, create_task=asyncio.create_task,
+                        gather=asyncio.gather, wait=asyncio.wait, FIRST_COMPLETED=asyncio.FIRST_COMPLETED))
     monkeypatch.setattr(paper, "market", market)
     monkeypatch.setattr(paper, "snapshot", snapshot)
     ledger = Ledger(tmp_path / "paired.db")
